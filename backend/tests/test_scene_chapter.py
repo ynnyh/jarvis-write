@@ -452,3 +452,95 @@ def test_stats_shape(monkeypatch):
         assert key in result.stats
     assert result.stats["accepted"] == 3
     assert result.stats["words"] == len(result.text)
+
+
+# ---------- generate_chapter 场景级全编排回归 ----------
+
+def test_generate_chapter_scene_path_carries_premise_block():
+    """场景级开书跑 generate_chapter 全编排不炸,定稿 prompt 必须带上核心梗块。
+
+    回归钉子(2026-12 用户反馈「name 'premise_block' is not defined」):
+    场景级定稿的 format 参数写了裸名 premise_block——该名只在
+    _prepare_chapter_context 作用域里定义(编排器里只装进了 ctx.premise_block),
+    开场景级的书每次生成都必炸 NameError,而且炸在整章草稿烧完之后。
+    """
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from tests.test_pipeline import MockAdapter
+
+    from app.db.base import Base
+    import app.db.models  # noqa: F401
+    from app.db.models import Outline, Premise, Project
+
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(engine)
+    db = sessionmaker(bind=engine, expire_on_commit=False)()
+
+    project = Project(
+        title="场景级梗卡书", target_chapters=2,
+        target_words_per_chapter=3000, scene_level_enabled=True,
+    )
+    db.add(project)
+    db.flush()
+    db.add(Premise(
+        project_id=project.id, kind="main",
+        high_concept="救人一次,寿命减一年",
+        boundaries=["能力无代价", "寿命账不兑现"],
+    ))
+    db.add(Outline(
+        project_id=project.id, chapter_number=1, title="夜行",
+        summary="夜探敌营,撞见仇人。", chapter_role="高潮",
+        suspense_level="高", emotional_tone="紧绷",
+        scene_anchor="他终于认出那道疤", current_version=1,
+    ))
+    db.commit()
+
+    scene_result = SimpleNamespace(
+        text="场景级草稿正文。",
+        stats={"scene_count": 2, "accepted": 2, "rejected": 0},
+    )
+
+    async def _fake_scenes(*a, **kw):
+        return scene_result
+
+    async def _fake_check(*a, **kw):
+        return []
+
+    async def _fake_extract(*a, **kw):
+        return {}
+
+    async def _fake_proofread(*a, **kw):
+        return {"issues": []}
+
+    async def _fake_review(*a, **kw):
+        return {"scores": {"plot": 9, "prose": 9, "pacing": 9, "character": 9},
+                "comment": "", "suggestions": []}
+
+    from app.engines.pipeline import chapter as ch_mod
+    from app.engines.pipeline import chapter_compose as cc_mod
+    from app.engines.pipeline import chapter_maintenance as cm_mod
+    from app.engines.pipeline import chapter_rework as rw_mod
+    from app.engines.pipeline import scene_chapter as sc_mod
+
+    adapter = MockAdapter(["定稿正文。", "备忘。", "摘要。", "契约。"])
+    with (
+        patch.object(ch_mod, "get_adapter_for", lambda task: adapter),
+        patch.object(cc_mod, "get_adapter_for", return_value=adapter),
+        patch.object(cm_mod, "get_adapter_for", return_value=adapter),
+        patch.object(sc_mod, "compose_by_scenes", _fake_scenes),
+        patch.object(rw_mod, "_check", new=_fake_check),
+        patch.object(cm_mod, "extract_and_apply", new=_fake_extract),
+        patch.object(rw_mod, "_proofread", new=_fake_proofread),
+        patch.object(rw_mod, "_review", new=_fake_review),
+    ):
+        asyncio.run(ch_mod.generate_chapter(db, project, 1))
+
+    # 场景级路径无草稿调用,首次适配器调用就是定稿 prompt
+    finalize_prompt = adapter.calls[0]
+    assert "救人一次,寿命减一年" in finalize_prompt   # 梗卡高概念进了定稿
+    assert "寿命账不兑现" in finalize_prompt          # 边界禁忌跟着进

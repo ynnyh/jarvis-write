@@ -12,6 +12,7 @@ import asyncio
 import hashlib
 import logging
 import struct
+from pathlib import Path
 
 from app import storage
 from app.crypto import decrypt

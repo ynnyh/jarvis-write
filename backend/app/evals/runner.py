@@ -42,6 +42,8 @@ RUN_SCHEMA = 1
 TIERS = ("quality", "fast", "review")
 _SCORE_DIMS = ("plot", "prose", "pacing", "character", "continuity")
 
+logger = logging.getLogger(__name__)
+
 
 # =============== 模型接管 ===============
 @dataclass

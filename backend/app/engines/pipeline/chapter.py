@@ -479,7 +479,7 @@ async def generate_chapter(
             chapter_title=outline.title,
             chapter_purpose=outline.chapter_purpose,
             drama_task=_drama_task_block(outline),
-            premise_block=premise_block,
+            premise_block=ctx.premise_block,
             tension_bus_block=tension_bus_block(
                 chapter_number,
                 target_chapters=int(project.target_chapters or 0),

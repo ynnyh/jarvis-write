@@ -15,7 +15,7 @@ from __future__ import annotations
 import uuid
 from typing import AsyncIterator
 
-from app.llm.base import LLMMessage
+from app.llm.base import LLMMessage, LLMResponse
 from app.llm.openai_compatible import OpenAICompatibleAdapter
 from app.llm.openai_responses import USER_AGENT, OpenAIResponsesAdapter
 
