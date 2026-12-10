@@ -175,6 +175,7 @@ async def write_scene(
     beats_view: str = "",
     revision_directive: str = "",
     outline: Any = None,
+    premise_block: str = "",
 ) -> str:
     """写一个场景,返回正文。
 
@@ -184,6 +185,9 @@ async def write_scene(
     beats_view:全章节拍清单(一行一拍)。逐场生成的固有盲区是「本场写手看不见
     其他场次」——前场不知道后场要揭什么,结构上没法铺垫;把整章节拍摆给每一场,
     才有机会为后文埋引子(也才知道本场该接住前文哪根线)。空串=蓝图无节拍,不注入。
+
+    premise_block:核心梗注入块(common.premise_block_for 构建,空串零变化)。
+    首写与定点重写都注入:重写改的是正文,没有梗块一样能把边界禁忌改崩。
     """
     ctx = retrieve_for_scene(db, project.id, scene, chapter_number)
     facts_block = render_facts_block(ctx)
@@ -205,6 +209,7 @@ async def write_scene(
             scene_conflict=scene.conflict or "(未指定)",
             emotion_target=scene.emotion_target or "(未指定)",
             tension_directive=tension_directive(scene.tension_level),
+            premise_block=premise_block or "",
             revision_directive=revision_directive,
             previous_text=_tail_of(scene.content, 2000),
             # 重写最容易把「与上一场的衔接」改丢:把上一场尾部单独摆出来当衔接参照
@@ -249,6 +254,7 @@ async def write_scene(
         twist_prep=_twist_prep(
             db, project.id, chapter_number, outline=outline, scene=scene
         ),
+        premise_block=premise_block or "",
         scene_word_target=_word_target_line(int(project.target_words_per_chapter or 0), scene),
         scene_words=int(scene.target_words or 0) or 1500,
         scene_word_floor=max(400, (int(scene.target_words or 0) or 1500) * 2 // 3),

@@ -68,6 +68,9 @@ SCENE_PLAN_PROMPT = """\
 # =============== 场景级生成:一次调用只写一场 ===============
 # 注意力预算的收窄是核心:单场只带一个情绪指令 + 一组检索到的事实 + 相邻上下文,
 # 不再把整章级别的 31 个变量全灌进来。
+# 唯一例外是核心梗块(premise_block,约百字):梗是全书的纲(docs/19),边界禁忌
+# 对每一场都生效,且场景级定稿按设计只做文字收束、拦不了情节层——越界必须在
+# 生成时守住;定点重写同样注入(重写改的是正文,没梗一样能把边界改崩)。
 SCENE_DRAFT_PROMPT = """\
 你是长篇小说写手。现在只写**一个场景**,不要写整章,不要写下一场。
 
@@ -75,6 +78,7 @@ SCENE_DRAFT_PROMPT = """\
 第{chapter_number}章《{chapter_title}》
 本章戏核:{scene_anchor}
 本章简述:{chapter_summary}
+{premise_block}
 {beats_view_block}
 
 【本场场景卡 · 第 {scene_seq}/{scene_total} 场】
@@ -169,7 +173,7 @@ _SCENE_REWRITE_PROMPT = """\
 张力来源:{scene_conflict}
 **情绪指令**:{emotion_target}
 {tension_directive}
-
+{premise_block}
 【编辑意见(必须逐条解决)】
 {revision_directive}
 

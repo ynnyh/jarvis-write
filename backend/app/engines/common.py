@@ -283,6 +283,35 @@ def get_outline(db: Session, project_id: int, n: int) -> Outline | None:
     )
 
 
+def premise_block_for(db: Session, project_id: int, outline=None) -> str:
+    """核心梗注入块(docs/19 M3):高概念 + 边界禁忌 + 本章兑现拍,全书章的纲。
+
+    有梗卡才注入;无梗卡(存量书/未建)给空串,prompt 零变化、行为向后兼容。
+    整章一发草稿、场景级逐场生成/定点重写、单场重生成共用这一份口径——
+    凡是让模型写新正文的地方都看得到梗,别让「守梗」只落在定稿/对账的事后层
+    (2026-12 场景级排查:逐场写手蒙眼写梗章,定稿层按设计又只做文字收束,
+    越界没人拦)。块体量约百字级,不破坏场景 prompt 的注意力收窄。
+    """
+    from app.db.models import Premise
+
+    row = (
+        db.query(Premise)
+        .filter(Premise.project_id == project_id, Premise.kind == "main")
+        .first()
+    )
+    if row is None or not (row.high_concept or "").strip():
+        return ""
+    lines = ["【核心梗(全书的纲,正文必须守住并兑现)】"]
+    lines.append(f"高概念:{row.high_concept.strip()}")
+    bounds = [str(b).strip() for b in (row.boundaries or []) if str(b).strip()]
+    if bounds:
+        lines.append("边界禁忌(违反即崩梗,情节与对白不得越界):" + "、".join(bounds))
+    beat = (getattr(outline, "premise_beat", "") or "").strip() if outline else ""
+    if beat:
+        lines.append(f"本章兑现:{beat}——正文要让它真实发生,不要一笔带过")
+    return "\n".join(lines) + "\n\n"
+
+
 def _concept_spark_block(project: Project) -> str:
     """把灵感工坊的原始火花(钩子/反转/主角/冲突/基调)回注逐章生成。
 

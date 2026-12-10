@@ -70,6 +70,7 @@ async def compose_by_scenes(
     report=None,
     revision_directive: str = "",
     replan: bool = False,
+    premise_block: str = "",
 ) -> SceneWriteResult:
     """逐场生成并拼成整章正文。
 
@@ -77,6 +78,9 @@ async def compose_by_scenes(
     这一轮的目标是「按意见改对」而不是「重新判定合格」,把预算花在改上。
     replan:强制重切场景(蓝图改过时用)。
     outline:本章大纲(用于判断是否转折章、是否注入反转预备;缺省则自行查)。
+    premise_block:核心梗注入块(common.premise_block_for 构建,空串零变化)。
+        逐场写手与整章草稿同权看梗(docs/19):梗是纲,越界要在生成时拦,
+        场景级定稿只做文字收束,拦不了情节层。
 
     返回 SceneWriteResult(text + scenes + anchors + verdicts + stats)。
     """
@@ -133,6 +137,7 @@ async def compose_by_scenes(
                 outline=outline,
                 # 章级重写意见只在第一场带一次,后续场靠「上一场尾部」自然接住
                 revision_directive=revision_directive if i == 1 else "",
+                premise_block=premise_block,
             )
         except Exception as exc:  # noqa: BLE001 — 单场失败不拖垮整章
             logger.warning("第 %d 章第 %d 场生成失败:%s", chapter_number, scene.seq, exc)
@@ -202,6 +207,7 @@ async def compose_by_scenes(
                     beats_view=beats_view,
                     outline=outline,
                     revision_directive=_build_scene_directive(verdict),
+                    premise_block=premise_block,
                 )
             except Exception as exc:  # noqa: BLE001
                 logger.warning("第 %d 章第 %d 场重写失败:%s", chapter_number, scene.seq, exc)

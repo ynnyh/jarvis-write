@@ -32,6 +32,7 @@ from app.audit import record_gen_inputs
 from app.auth import get_current_user
 from app.db.models import Outline, Project, Scene
 from app.db.session import get_db
+from app.engines.common import premise_block_for
 from app.engines.common import get_outline
 
 logger = logging.getLogger("jarvis-write.api.scenes")
@@ -298,6 +299,9 @@ async def regenerate_scene(
             previous_text=previous,
             revision_directive=(req.directive if req else "").strip()[:500],
             outline=outline,
+            # 单场重生成走「最小上下文」,但核心梗不在这条线里:梗是全书硬约束,
+            # 重抽的场照样不能越界(与逐场生成同一口径,空串=无梗卡零变化)
+            premise_block=premise_block_for(db, project_id, outline),
         )
     except Exception as exc:  # noqa: BLE001 — 失败要让前端看到原因,不是 500 白屏
         logger.warning("第 %d 场重生成失败:%s", scene.seq, exc)

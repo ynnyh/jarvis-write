@@ -342,24 +342,11 @@ async def _prepare_chapter_context(
 
 
     # 核心梗块:全书梗卡摘要 + 本章兑现拍。空串 = 无梗卡/未标拍,prompt 零变化。
-    from app.db.models import Premise as PremiseModel
+    # 构建口径收进 common.premise_block_for 一处(场景级逐场/单场重生成共用,
+    # 2026-12:场景级逐场此前不注入梗块,写手蒙眼写梗章)
+    from app.engines.common import premise_block_for
 
-    premise_block = ""
-    premise_row = (
-        db.query(PremiseModel)
-        .filter(PremiseModel.project_id == project.id, PremiseModel.kind == "main")
-        .first()
-    )
-    if premise_row is not None and (premise_row.high_concept or "").strip():
-        lines = [f"【核心梗(全书的纲,本章正文必须守住并兑现)】"]
-        lines.append(f"高概念:{premise_row.high_concept.strip()}")
-        bounds = [str(b).strip() for b in (premise_row.boundaries or []) if str(b).strip()]
-        if bounds:
-            lines.append("边界禁忌(违反即崩梗,情节与对白不得越界):" + "、".join(bounds))
-        beat = (getattr(outline, "premise_beat", "") or "").strip()
-        if beat:
-            lines.append(f"本章兑现:{beat}——正文要让它真实发生,不要一笔带过")
-        premise_block = "\n".join(lines) + "\n\n"
+    premise_block = premise_block_for(db, project.id, outline)
 
     # 章节订单(docs/20):确认订单存在才注入;无订单/草稿单 → None,存量行为零变化
     order_row = (
@@ -468,6 +455,9 @@ async def generate_chapter(
             outline=outline,
             report=_report,
             revision_directive=ctx.revision_block,
+            # 逐场写手也要看得到核心梗(docs/19):梗是全书的纲,越界该在
+            # 生成时拦住,而不是等定稿(场景级定稿只做文字收束,判不了情节)
+            premise_block=ctx.premise_block,
         )
         draft = scene_result.text
         # 场景级已有逐场情绪/画面判定,定稿只做「文字层面」的收束(去味诊断 +

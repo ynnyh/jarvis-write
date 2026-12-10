@@ -504,8 +504,10 @@ def test_generate_chapter_scene_path_carries_premise_block():
         text="场景级草稿正文。",
         stats={"scene_count": 2, "accepted": 2, "rejected": 0},
     )
+    captured: dict = {}
 
     async def _fake_scenes(*a, **kw):
+        captured.update(kw)
         return scene_result
 
     async def _fake_check(*a, **kw):
@@ -544,3 +546,81 @@ def test_generate_chapter_scene_path_carries_premise_block():
     finalize_prompt = adapter.calls[0]
     assert "救人一次,寿命减一年" in finalize_prompt   # 梗卡高概念进了定稿
     assert "寿命账不兑现" in finalize_prompt          # 边界禁忌跟着进
+    # 编排器把梗块下发逐场生成(2026-12:逐场写手此前蒙眼写梗章)
+    assert "救人一次,寿命减一年" in captured.get("premise_block", "")
+
+
+# ---------- 核心梗注入(docs/19):逐场写手与整章草稿同权看梗 ----------
+
+def test_premise_block_for_builds_compact_block():
+    """公共构建器:有梗卡 → 高概念+边界禁忌+本章兑现;无梗卡 → 空串零变化。"""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from types import SimpleNamespace
+
+    from app.db.base import Base
+    import app.db.models  # noqa: F401
+    from app.db.models import Premise
+    from app.engines.common import premise_block_for
+
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(engine)
+    db = sessionmaker(bind=engine, expire_on_commit=False)()
+    outline = SimpleNamespace(premise_beat="救人后寿命账显形")
+
+    # 无梗卡:空串,prompt 零变化
+    assert premise_block_for(db, project_id=1, outline=outline) == ""
+
+    db.add(Premise(project_id=1, kind="main", high_concept="救人一次,寿命减一年",
+                   boundaries=["能力无代价", "寿命账不兑现"]))
+    db.commit()
+    block = premise_block_for(db, project_id=1, outline=outline)
+    assert "高概念:救人一次,寿命减一年" in block
+    assert "能力无代价" in block and "寿命账不兑现" in block
+    assert "本章兑现:救人后寿命账显形" in block
+    # outline 缺省:不带「本章兑现」行,其余照给
+    block_no_outline = premise_block_for(db, project_id=1, outline=None)
+    assert "高概念:救人一次,寿命减一年" in block_no_outline
+    assert "本章兑现" not in block_no_outline
+
+
+def test_scene_draft_prompt_carries_premise_block(monkeypatch):
+    """传了 premise_block → 每一场草稿 prompt 都带核心梗;不传 → 零变化。"""
+    db, project, adapter = _setup(
+        monkeypatch,
+        [_SCENE_JSON, "一。", _verdict(), "二。", _verdict(), "三。", _verdict()],
+    )
+    result = _compose(
+        db, project,
+        premise_block="【核心梗(全书的纲,正文必须守住并兑现)】\n高概念:救人一次,寿命减一年\n\n",
+    )
+    assert result.stats["accepted"] == 3
+    drafts = [c for c in adapter.calls if "只写**一个场景**" in c]
+    assert len(drafts) == 3                       # 每一场草稿都注入
+    assert all("救人一次,寿命减一年" in c for c in drafts)
+
+    # 不传(默认空串):草稿 prompt 不出现梗块——存量口径零变化
+    db2, project2, adapter2 = _setup(
+        monkeypatch,
+        [_SCENE_JSON, "一。", _verdict(), "二。", _verdict()],
+    )
+    _compose(db2, project2)
+    drafts2 = [c for c in adapter2.calls if "只写**一个场景**" in c]
+    assert drafts2 and all("核心梗" not in c for c in drafts2)
+
+
+def test_scene_rewrite_prompt_keeps_premise_block(monkeypatch):
+    """定点重写也要带梗:验收打回重写的场,重写 prompt 照样注入核心梗。"""
+    db, project, adapter = _setup(
+        monkeypatch,
+        [_SCENE_JSON, "一。", _fail_verdict(), "一改。", _verdict(),
+         "二。", _verdict()],
+    )
+    result = _compose(
+        db, project,
+        premise_block="【核心梗(全书的纲,正文必须守住并兑现)】\n高概念:救人一次,寿命减一年\n\n",
+    )
+    assert result.stats["rewrites"] == 1
+    rewrites = [c for c in adapter.calls if "验收没通过" in c]
+    assert len(rewrites) == 1
+    assert "救人一次,寿命减一年" in rewrites[0]
