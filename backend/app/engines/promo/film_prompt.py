@@ -67,7 +67,8 @@ async def build_promo_film_prompt(
 ) -> dict:
     """按段组装生成整片提示词文档,整体覆盖 plan.film_prompt。返回字数与段数。"""
     if segment_s not in VALID_SEGMENT_S:
-        raise PromoFilmPromptError("单段时长只支持 15 / 30 秒。")
+        opts = " / ".join(str(v) for v in VALID_SEGMENT_S)
+        raise PromoFilmPromptError(f"单段时长只支持 {opts} 秒。")
 
     shots = (
         db.query(PromoShot)
@@ -107,10 +108,21 @@ async def build_promo_film_prompt(
         characters_block="本片为解说驱动的空镜宣传片,没有固定人物;主体一致性写画面/色调/场景风格的全片统一约定。",
         segments_block=_segments_block(groups, lines),
     )
-    raw = await adapter.ask(prompt)
-    text = strip_fences(raw)
+    text = ""
+    last_err = ""
+    for attempt in range(1, 3):
+        # 整片文档一次大输出:网络抖动/空回包不该让用户整发重摇
+        try:
+            raw = await adapter.ask(prompt)
+        except Exception as exc:  # noqa: BLE001 — 重试一次,再失败才上屏
+            last_err = f"调用失败({str(exc)[:150]})"
+            continue
+        text = strip_fences(raw)
+        if text:
+            break
+        last_err = f"模型返回空内容(回包 {len(raw or '')} 字符)"
     if not text:
-        raise PromoFilmPromptError("模型返回了空内容,请重试一次。")
+        raise PromoFilmPromptError(f"整片提示词没生成({last_err}),请重试一次。")
     plan.film_prompt = segmented_doc_header(len(groups), segment_s) + text
     db.commit()
     return {"chars": len(plan.film_prompt), "segments": len(groups)}

@@ -9,10 +9,12 @@
 """
 from __future__ import annotations
 
+import logging
+
 from sqlalchemy.orm import Session
 
 from app.db.models import DramaEpisode, DramaShot, DramaStyleCard, Project
-from app.engines.consistency.extractor import parse_llm_json
+from app.engines.common import parse_llm_json_checked
 from app.engines.drama.common import (
     character_anchor_maps,
     clip,
@@ -28,6 +30,8 @@ from app.engines.media.negative import ensure_base
 from app.llm.router import Task, get_adapter_for
 from app.prompts.drama import SHOT_PROMPT_PROMPT
 from app.engines.skills.packs import render_project_skill_block
+
+logger = logging.getLogger("jarvis-write.drama.prompt_render")
 
 _CHUNK = 8
 
@@ -170,6 +174,7 @@ async def render_shot_prompts(
 
     adapter = get_adapter_for(Task.DRAMA_PROMPT, timeout=300)
     total = len(shots)
+    failed_seqs: list[int] = []
     for start in range(0, total, _CHUNK):
         chunk = shots[start : start + _CHUNK]
         progress(f"AI 正在出提示词({start + 1}-{min(start + _CHUNK, total)}/{total} 格)…")
@@ -187,11 +192,65 @@ async def render_shot_prompts(
             scene_anchors=scene_anchor,
             shots_block=_shots_block(chunk),
         )
-        raw = await adapter.ask(prompt)
-        by_seq = _by_seq(parse_llm_json(raw))
+        # 逐块容错:一块失败(网络/解析崩)不能蒸发前面块已花的 token——
+        # 每块成功即落库,失败块记下 seq 最后统一补打一轮(2026-12 排查:
+        # 尾块失败 → 整集上万 token 白烧、重摇从零开始)。
+        by_seq: dict[int, dict] = {}
+        try:
+            raw = await adapter.ask(prompt)
+            data, err = parse_llm_json_checked(raw)
+            if err:
+                raise ValueError(err)
+            by_seq = _by_seq(data)
+        except Exception as exc:  # noqa: BLE001 — 失败块降级,最后补打
+            logger.warning("提示词第 %d-%d 格块失败(%s),稍后补打",
+                           chunk[0].seq, chunk[-1].seq, str(exc)[:150])
+            failed_seqs.extend(s.seq for s in chunk)
+            db.commit()  # 先保住前面块的成果
+            continue
         for shot in chunk:
             _write_prompts(
                 shot, by_seq.get(shot.seq) or {}, style, char_by_name, char_by_alias
+            )
+        db.commit()  # 逐块落库:断点续传,后面块失败不烧前面的钱
+
+    if failed_seqs:
+        # 补打一轮(各块一次):把失败块单独重问,仍失败才如实报格号
+        retry = [s for s in shots if s.seq in failed_seqs]
+        progress(f"补打 {len(retry)} 格(首轮块失败)…")
+        still_failed: list[int] = []
+        for start in range(0, len(retry), _CHUNK):
+            chunk = retry[start : start + _CHUNK]
+            char_anchor, scene_anchor = _anchor_blocks(
+                chunk, char_by_name, char_by_alias, scene_by_name
+            )
+            prompt = SHOT_PROMPT_PROMPT.format(
+                skill_block=render_project_skill_block(db, project, "render", scope="drama"),
+                style_cn=style.style_cn,
+                style_en=style.style_en,
+                style_negative=style.negative,
+                character_anchors=char_anchor,
+                scene_anchors=scene_anchor,
+                shots_block=_shots_block(chunk),
+            )
+            try:
+                raw = await adapter.ask(prompt)
+                data, err = parse_llm_json_checked(raw)
+                if err:
+                    raise ValueError(err)
+                by_seq = _by_seq(data)
+                for shot in chunk:
+                    _write_prompts(
+                        shot, by_seq.get(shot.seq) or {}, style, char_by_name, char_by_alias
+                    )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("提示词补打仍失败(第 %d-%d 格):%s",
+                               chunk[0].seq, chunk[-1].seq, str(exc)[:150])
+                still_failed.extend(s.seq for s in chunk)
+        if still_failed:
+            raise DramaPromptError(
+                f"{len(still_failed)} 格提示词没出成(第 {'、'.join(map(str, still_failed[:20]))} 格,"
+                f"共 {total} 格;其余格已保存)——再点一次「出提示词」只补这些格。"
             )
 
     if all(s.prompt_cn or s.prompt_en for s in shots):
@@ -236,12 +295,22 @@ async def render_single_shot_prompt(
         scene_anchors=scene_anchor,
         shots_block=_shots_block([shot], extra=clip(note, 300)),
     )
-    raw = await adapter.ask(prompt)
-    by_seq = _by_seq(parse_llm_json(raw))
+    try:
+        raw = await adapter.ask(prompt)
+        data, err = parse_llm_json_checked(raw)
+        if err:
+            raise ValueError(err)
+        by_seq = _by_seq(data)
+    except Exception as exc:  # noqa: BLE001 — 解析/网络失败都归到「这一格」,带原因
+        raise DramaPromptError(
+            f"第 {shot.seq} 格没出结果(输出解析失败:{str(exc)[:150]}),请重试。"
+        ) from exc
     # LLM 偶发把 seq 写错:单格场景下只有一条结果,取到就用
     item = by_seq.get(shot.seq) or (next(iter(by_seq.values()), {}) if len(by_seq) == 1 else {})
     if not _write_prompts(shot, item, style, char_by_name, char_by_alias):
-        raise DramaPromptError("这一格没出结果,请重试(或换个说法描述要求)。")
+        raise DramaPromptError(
+            f"第 {shot.seq} 格没出结果(模型没返回可用提示词),请重试或换个说法描述要求。"
+        )
 
     siblings = (
         db.query(DramaShot)

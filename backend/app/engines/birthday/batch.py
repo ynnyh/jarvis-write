@@ -22,7 +22,7 @@ import re
 from sqlalchemy.orm import Session
 
 from app.db.models import BirthdayWish
-from app.engines.consistency.extractor import parse_llm_json
+from app.engines.common import parse_llm_json_checked, retime_to_target
 from app.engines.birthday.common import (
     group_chunks,
     pack_directive,
@@ -267,8 +267,23 @@ def _build_candidate(
     for m in _memories_grounded(memories, shots, lines):
         cautions.append(f"回忆点「{m[:40]}」没在分镜里找到对应画面,请核实是否被落实")
     total = sum(s["duration_s"] for s in shots)
-    if abs(total - duration_s) > max(8, duration_s // 3):
-        cautions.append(f"分镜总时长 {total}s 与目标 {duration_s}s 偏差较大,拼接时注意")
+    # 总时长确定性调平(与 clips 同口径):每格已钳 [1, 8],偏离目标超容差就地
+    # 重排,画面与台词一字不动;调不平才警示并带差值
+    tol = max(4, duration_s // 4)
+    if abs(total - duration_s) > tol:
+        n = len(shots)
+        scale = duration_s / total
+        scaled = [min(8, max(1, round(s["duration_s"] * scale))) for s in shots]
+        retimed = retime_to_target(scaled, [8] * n, duration_s, tol)
+        if retimed is not None:
+            for s, d in zip(shots, retimed):
+                s["duration_s"] = d
+            total = sum(retimed)
+        else:
+            cautions.append(
+                f"分镜总时长 {total}s 与目标 {duration_s}s 差 {abs(total - duration_s)}s"
+                f"且 {n} 格调不动(每格 1—8s),拼接时注意"
+            )
 
     # 定妆卡并入画风锚:定妆照与正片同受一条风格卡约束(与 clips 同款),
     # 文生图时一并贴上,出来的参考图才和正片一个气质
@@ -355,15 +370,26 @@ async def _expand_one(
         feedback_block=expand_feedback_block(feedback),
         grounding_rule=BIRTHDAY_GROUNDING_RULE,
     )
+    last_err = ""
     for attempt in range(1, _EXPAND_ATTEMPTS + 1):
+        if attempt > 1 and last_err:
+            # 盲重试治不了同一种错:把上一枪带数字的失败原因喂回去
+            prompt = f"{prompt}\n上一版的问题:{last_err}。请修正后重新输出完整JSON。"
         try:
             adapter = get_adapter_for(Task.BIRTHDAY_BATCH, timeout=300)
-            data = parse_llm_json(await adapter.ask(prompt))
+            raw = await adapter.ask(prompt)
+            data, err = parse_llm_json_checked(raw)
+            if err:
+                last_err = f"输出解析失败({err})"
+                logger.warning("本子「%s」%s(第 %d/%d 次)", take["take"], last_err, attempt, _EXPAND_ATTEMPTS)
+                continue
             cand = _build_candidate(take, data, style, duration_s, memories=memories)
             if cand is not None:
                 return cand
+            last_err = "没拿到分镜(shots 缺失或全缺画面描述)"
             logger.warning("本子「%s」展开没拿到分镜(第 %d/%d 次)", take["take"], attempt, _EXPAND_ATTEMPTS)
         except Exception as exc:  # noqa: BLE001 — 一条失败不许拖垮另外两条
+            last_err = str(exc)[:200]
             logger.warning(
                 "本子「%s」展开失败(第 %d/%d 次): %s", take["take"], attempt, _EXPAND_ATTEMPTS, exc
             )
@@ -385,21 +411,38 @@ async def generate_batch(
     progress("AI 正在定画风、想 3 个不同切入…" if not feedback.strip()
              else "AI 正在按你的意见想 3 个新切入…")
     adapter = get_adapter_for(Task.BIRTHDAY_BATCH, timeout=300)
-    head = parse_llm_json(
-        await adapter.ask(
-            BIRTHDAY_TAKES_PROMPT.format(
-                context_block=context,
-                structure_rules=BIRTHDAY_STRUCTURE_RULES,
-                cliche_blacklist=BIRTHDAY_CLICHE_BLACKLIST,
-                feedback_block=takes_feedback_block(wish.candidates or [], feedback),
-                grounding_rule=BIRTHDAY_GROUNDING_RULE,
-            )
-        )
+    head_prompt = BIRTHDAY_TAKES_PROMPT.format(
+        context_block=context,
+        structure_rules=BIRTHDAY_STRUCTURE_RULES,
+        cliche_blacklist=BIRTHDAY_CLICHE_BLACKLIST,
+        feedback_block=takes_feedback_block(wish.candidates or [], feedback),
+        grounding_rule=BIRTHDAY_GROUNDING_RULE,
     )
-    style = _norm_style(head)
-    takes = _norm_takes(head)
+    style: dict = {}
+    takes: list = []
+    last_err = ""
+    for attempt in range(1, _EXPAND_ATTEMPTS + 1):
+        prompt = head_prompt
+        if attempt > 1 and last_err:
+            prompt = f"{head_prompt}\n上一版的问题:{last_err}。请修正后重新输出完整JSON。"
+        try:
+            raw = await adapter.ask(prompt)
+        except Exception as exc:  # noqa: BLE001
+            last_err = f"调用失败({str(exc)[:150]})"
+            continue
+        data, err = parse_llm_json_checked(raw)
+        if err:
+            last_err = f"输出解析失败({err})"
+            continue
+        head = data
+        style = _norm_style(head)
+        takes = _norm_takes(head)
+        if len(takes) >= _MIN_CANDIDATES:
+            last_err = ""
+            break
+        last_err = f"切入方向只有 {len(takes)} 个(至少要 {_MIN_CANDIDATES} 个)"
     if len(takes) < _MIN_CANDIDATES:
-        raise BirthdayBatchError("AI 没给出足够的切入方向,请重试。")
+        raise BirthdayBatchError(f"AI 没给出足够的切入方向({last_err}),请重试。")
 
     # ---- ② 三发并行展开(各自重试;一发失败不影响其他)----
     duration_s = wish.duration_s  # 先取出来:并发协程里不碰 ORM 行(见 _expand_one)
@@ -416,9 +459,11 @@ async def generate_batch(
     results = await asyncio.gather(*(run(t) for t in takes))
     candidates = [c for c in results if c]
     if len(candidates) < _MIN_CANDIDATES:
-        raise BirthdayBatchError("候选本子过少,请重试。")
+        raise BirthdayBatchError(
+            f"候选本子过少(要 {_MIN_CANDIDATES} 个,只成了 {len(candidates)} 个),请重试。"
+        )
     if len(candidates) < len(takes):
-        logger.warning("%d/%d 条切入展开失败,按现有候选交付", len(takes) - len(candidates), len(candidates))
+        logger.warning("%d/%d 条切入展开失败,按现有候选交付", len(takes) - len(candidates), len(takes))
 
     wish.style_name = style["style_name"]
     wish.style_cn = style["style_cn"]

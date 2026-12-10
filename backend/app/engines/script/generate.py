@@ -53,17 +53,26 @@ async def generate_outline(adapter, script) -> list[dict]:
         logline=script.logline or "(未填)",
         target_episodes=script.target_episodes, seed_block=seed_block,
     )
-    try:
-        raw = await adapter.ask(prompt)
-    except Exception as exc:  # noqa: BLE001
-        raise ScriptError(f"分集大纲生成失败: {exc}") from exc
-    data, err = _parse(raw)
-    if err:
-        raise ScriptError(f"分集大纲生成失败:{err}")
-    episodes = data.get("episodes") or []
-    if not episodes:
-        raise ScriptError("模型没有返回可用的大纲,请重试。")
-    return episodes
+    last_err = ""
+    episodes = []
+    for attempt in range(1, _ATTEMPTS + 1):
+        if attempt > 1 and last_err:
+            prompt = f"{prompt}\n上一版的问题:{last_err}。请修正后重新输出完整JSON。"
+        try:
+            raw = await adapter.ask(prompt)
+        except Exception as exc:  # noqa: BLE001 — 重试一次,再失败才上屏
+            last_err = str(exc)
+            logger.warning("分集大纲第 %d/%d 次调用失败:%s", attempt, _ATTEMPTS, last_err)
+            continue
+        data, err = _parse(raw)
+        if err:
+            last_err = err
+            continue
+        episodes = data.get("episodes") or []
+        if episodes:
+            return episodes
+        last_err = "模型没有返回可用的大纲"
+    raise ScriptError(f"分集大纲生成失败:{last_err}")
 
 
 async def generate_episode(
@@ -87,6 +96,9 @@ async def generate_episode(
 
     content, last_err = "", "模型返回空内容"
     for attempt in range(1, _ATTEMPTS + 1):
+        if attempt > 1 and last_err:
+            # 盲重试治不了同一种错:把上一枪带数字的失败原因喂回去
+            prompt = f"{prompt}\n上一版未通过门禁:{last_err}。请修正该问题后重新输出完整剧本。"
         try:
             raw = await draft_adapter.ask(prompt)
         except Exception as exc:  # noqa: BLE001

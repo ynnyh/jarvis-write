@@ -139,10 +139,20 @@ def speaker_of(dialogue: str, lines: list) -> str:
 
 
 def strip_fences(text: str) -> str:
-    """剥掉模型偶尔裹上来的 markdown 围栏——上屏的就是纯文本,不带这些赘余。"""
+    """剥掉模型偶尔裹上来的 markdown 围栏——上屏的就是纯文本,不带这些赘余。
+
+    单行围栏(「```全部内容```」没有换行)旧版会被清成空串,叠加调用方
+    「返回空内容」的模糊报错,重摇必复现——改为剥首尾围栏记号保留内容。
+    """
     t = str(text or "").strip()
     if t.startswith("```"):
-        t = t.split("\n", 1)[-1] if "\n" in t else ""
-        if t.rstrip().endswith("```"):
-            t = t.rstrip()[:-3]
+        if "\n" in t:
+            t = t.split("\n", 1)[1]
+            if t.rstrip().endswith("```"):
+                t = t.rstrip()[:-3]
+        else:
+            # 单行:剥首尾的 ``` 记号
+            t = t[3:]
+            if t.endswith("```"):
+                t = t[:-3]
     return t.strip()

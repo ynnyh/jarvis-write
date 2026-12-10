@@ -6,7 +6,7 @@ from __future__ import annotations
 from sqlalchemy.orm import Session
 
 from app.db.models import PromoPlan
-from app.engines.consistency.extractor import parse_llm_json
+from app.engines.common import parse_llm_json_checked
 from app.engines.media.text import coerce_int
 from app.engines.promo.common import angles_block, direction_block
 from app.llm.router import Task, get_adapter_for
@@ -44,7 +44,12 @@ def _clips(lst, n: int, width: int) -> list[str]:
 
 
 def normalize_brief(data: dict, duration_s: int) -> dict:
-    """裁剪简报输出:字段限长、段落 3-5 个、seconds 收敛非负。"""
+    """裁剪简报输出:字段限长、段落 3-5 个、seconds 收敛非负并对账总时长。
+
+    seconds 与 plan.duration_s 的对账(2026-12 排查补):模型给 5 段各 90 秒、
+    片子只有 60 秒时,矛盾配比原样落库会让后面 script/storyboard 全按错误配比
+    走——按比例缩放到总时长对上(段落内容不动,只调 seconds 配比)。
+    """
     structure = []
     for item in (data.get("structure") or []):
         if not isinstance(item, dict):
@@ -62,6 +67,15 @@ def normalize_brief(data: dict, duration_s: int) -> dict:
         )
         if len(structure) >= 5:
             break
+    total = sum(s["seconds"] for s in structure)
+    if structure and duration_s and total and abs(total - duration_s) > max(5, duration_s // 5):
+        scale = duration_s / total
+        for s in structure:
+            s["seconds"] = max(3, round(s["seconds"] * scale))
+        # 缩放后凑整误差可能还差几秒,补到最长的一段上
+        gap = duration_s - sum(s["seconds"] for s in structure)
+        if gap:
+            max(structure, key=lambda s: s["seconds"])["seconds"] += gap
     tone_raw = str(data.get("tone") or "").replace(",", " ").replace("、", " ").replace("/", " ")
     return {
         "positioning": str(data.get("positioning") or "").strip()[:120],
@@ -94,10 +108,35 @@ async def distill_brief(db: Session, plan: PromoPlan, progress=lambda s: None) -
         material_block=(plan.material_notes or "").strip() or "(无)",
         chat_block=chat or "(无研讨记录,按表单信息收敛)",
     )
-    raw = await adapter.ask(prompt)
-    brief = normalize_brief(parse_llm_json(raw), plan.duration_s)
-    if not brief["positioning"] or not brief["structure"]:
-        raise PromoBriefError("简报收敛结果不完整,请重试(或先补充研讨)。")
+    data: dict = {}
+    brief: dict = {}
+    last_err = ""
+    for attempt in range(1, 3):
+        if attempt > 1 and last_err:
+            # 盲重试治不了同一种错:把上一枪带数字的失败原因喂回去
+            prompt = f"{prompt}\n上一版的问题:{last_err}。请修正后重新输出完整JSON。"
+        try:
+            raw = await adapter.ask(prompt)
+        except Exception as exc:  # noqa: BLE001 — 重试一次,再失败才上屏
+            last_err = f"调用失败({str(exc)[:150]})"
+            continue
+        data, err = parse_llm_json_checked(raw)
+        if err:
+            last_err = f"输出解析失败({err})"
+            continue
+        brief = normalize_brief(data, plan.duration_s)
+        if brief["positioning"] and brief["structure"]:
+            last_err = ""
+            break
+        n = len(brief["structure"])
+        missing = []
+        if not brief["positioning"]:
+            missing.append("positioning(定位)")
+        if not n:
+            missing.append("structure(结构段落)")
+        last_err = f"简报不完整(缺 {'、'.join(missing)};结构解析到 {n} 段)"
+    if not brief.get("positioning") or not brief.get("structure"):
+        raise PromoBriefError(f"简报收敛没成({last_err}),请重试(或先补充研讨)。")
 
     plan.brief = brief
     plan.brief_locked = False

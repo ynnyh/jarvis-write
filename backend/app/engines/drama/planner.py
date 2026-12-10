@@ -17,10 +17,12 @@ source_chapter 存其最小值(排序与范围替换的锚)。
 """
 from __future__ import annotations
 
+import logging
+
 from sqlalchemy.orm import Session
 
 from app.db.models import Chapter, ChapterState, DramaEpisode, DramaShot, Project
-from app.engines.consistency.extractor import parse_llm_json
+from app.engines.common import parse_llm_json_checked
 from app.engines.drama.common import (
     MODE_DESC,
     approved_chapter_numbers,
@@ -37,6 +39,8 @@ from app.llm.router import Task, get_adapter_for
 from app.prompts.drama import EPISODE_PLAN_PROMPT
 from app.engines.skills.packs import render_project_skill_block
 
+logger = logging.getLogger("jarvis-write.drama.planner")
+
 # 单次规划上限:防一次切出几百集
 _MAX_EPISODES = 40
 # 目标集数放开时的单次硬顶:输出预算 16384 token ÷ ~150 token/集 ≈ 120 集,
@@ -48,11 +52,13 @@ def _episode_cap(target_episodes: int) -> int:
     """解析阶段的有效集数帽。
 
     默认 40(防模型不设目标时跑飞);给了目标集数则按「目标 +10」放开——
-    硬约束允许 ±10% 浮动,帽必须盖得住上限,否则目标 80 集会被静默砍半。
+    硬约束允许 ±10% 浮动,帽必须盖得住上限(2026-12 修正:注释里的数学只对
+    T≤100 成立,目标 120 集时 T+10=130 < 1.1×120=132,上限会被静默砍掉;
+    改为 max(目标+10, ⌈目标×1.1⌉) 再封顶)。
     """
     if target_episodes <= 0:
         return _MAX_EPISODES
-    return min(target_episodes + 10, _EPISODE_CAP_MAX)
+    return min(max(target_episodes + 10, -(-target_episodes * 11 // 10)), _EPISODE_CAP_MAX)
 # 无蓝图兜底时,每章正文喂开头多少字(情节开局足够,控窗)
 _FALLBACK_HEAD_CHARS = 300
 # 每章最多带几条章末未决线索(钩子/卡点原料,多了变流水账)
@@ -195,32 +201,63 @@ async def plan_episodes(
             else ""
         ),
     )
-    raw = await adapter.ask(prompt)
-    data = parse_llm_json(raw)
-
-    # ---- normalize:clip + source_chapters 收敛回范围内 + 限条数 ----
+    data: dict = {}
     eps: list[dict] = []
-    for item in (data.get("episodes") or []):
-        if not isinstance(item, dict):
+    dropped = 0
+    last_err = ""
+    for attempt in range(1, 3):
+        if attempt > 1 and last_err:
+            # 盲重试治不了同一种错:把上一枪带数字的失败原因喂回去
+            prompt = f"{prompt}\n上一版的问题:{last_err}。请修正后重新输出完整JSON。"
+        try:
+            raw = await adapter.ask(prompt)
+        except Exception as exc:  # noqa: BLE001 — 重试一次,再失败才上屏
+            last_err = f"调用失败({str(exc)[:150]})"
+            progress(f"第 {attempt}/2 次调用失败,重试中…")
             continue
-        srcs = _parse_source_chapters(item, from_ch, to_ch)
-        title = clip(item.get("title"), 200)
-        if not title:
+        data, err = parse_llm_json_checked(raw)
+        if err:
+            last_err = f"输出解析失败({err})"
             continue
-        eps.append(
-            {
-                "title": title,
-                "source_chapter": srcs[0],
-                "source_chapters": srcs,
-                "hook": clip(item.get("hook"), 200),
-                "recap": clip(item.get("recap"), 200),
-                "cliffhanger": clip(item.get("cliffhanger"), 200),
-            }
-        )
-        if len(eps) >= ep_cap:
+        # ---- normalize:clip + source_chapters 收敛回范围内 + 限条数 ----
+        eps = []
+        dropped = 0
+        for item in (data.get("episodes") or []):
+            if not isinstance(item, dict):
+                continue
+            srcs = _parse_source_chapters(item, from_ch, to_ch)
+            title = clip(item.get("title"), 200)
+            if not title:
+                continue
+            if len(eps) >= ep_cap:
+                dropped += 1  # 超帽:记下来如实告诉用户,不静默丢
+                continue
+            eps.append(
+                {
+                    "title": title,
+                    "source_chapter": srcs[0],
+                    "source_chapters": srcs,
+                    "hook": clip(item.get("hook"), 200),
+                    "recap": clip(item.get("recap"), 200),
+                    "cliffhanger": clip(item.get("cliffhanger"), 200),
+                }
+            )
+        if eps:
+            # prompt 承诺了「约 N 集(±10%)」就得对账:差太多模型/用户都得看见
+            if target_episodes > 0 and len(eps) < target_episodes * 9 // 10:
+                last_err = (
+                    f"只切出 {len(eps)} 集,目标 {target_episodes} 集(±10%)没够——"
+                    "请把整个章节范围都切成集,每集钩子/卡点完整为先"
+                )
+                progress(f"第 {attempt}/2 次{last_err},重试中…")
+                continue
+            last_err = ""
             break
+        last_err = (
+            f"规划格不可用(episodes 解析到 {len(data.get('episodes') or [])} 条,全部缺标题)"
+        )
     if not eps:
-        raise DramaPlanError("规划结果为空,请重试或换一个章节范围。")
+        raise DramaPlanError(f"规划没出好:{last_err or '请重试或换一个章节范围'}")
 
     # ---- 落库:删本次范围内的旧集(连分镜),保留范围外的,再全表重排序号 ----
     # 「范围内」= 任一源章号落在本次范围(并集的集只要沾到就重切,免得同一章被两集重复覆盖)
@@ -259,6 +296,14 @@ async def plan_episodes(
 
     _reindex_episodes(db, project.id)
     db.commit()
+    if dropped:
+        # 超帽静默砍集是排查坑(帽是按「盖得住 ±10% 上限」算的,真超了说明模型跑飞),
+        # 至少要在日志与进度里如实留痕
+        progress(f"模型多给了 {dropped} 集,已按上限 {ep_cap} 集截断")
+        logger.warning(
+            "切集超出上限:目标 %s 集,模型给了更多,已按帽 %s 截断 %s 集",
+            target_episodes, ep_cap, dropped,
+        )
     return [episode_dict(e) for e in _ordered_episodes(db, project.id)]
 
 

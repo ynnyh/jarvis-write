@@ -8,10 +8,12 @@
 """
 from __future__ import annotations
 
+import logging
+
 from sqlalchemy.orm import Session
 
 from app.db.models import PromoPlan, PromoShot
-from app.engines.consistency.extractor import parse_llm_json
+from app.engines.common import parse_llm_json_checked
 from app.engines.media.anchors import ensure_style_anchors
 from app.engines.media.audio import ensure_audio_rules
 from app.engines.media.segments import chunk_rows, group_by_limit
@@ -20,6 +22,7 @@ from app.llm.router import Task, get_adapter_for
 from app.prompts.promo import PROMO_CHUNKS_PROMPT
 
 VALID_CHUNK_S = (5, 10, 15)
+logger = logging.getLogger("jarvis-write.promo.chunks")
 
 
 class PromoChunkError(ValueError):
@@ -74,7 +77,9 @@ async def build_chunks(
         chunks_block=_chunks_block(groups, start_s),
     )
     raw = await adapter.ask(prompt)
-    data = parse_llm_json(raw)
+    data, parse_err = parse_llm_json_checked(raw)
+    if parse_err:
+        raise PromoChunkError(f"切段提示词没出成(输出解析失败:{parse_err}),请重试。")
     ann: dict[int, dict] = {}
     for item in (data.get("chunks") or []):
         if isinstance(item, dict) and item.get("index") is not None:
@@ -82,6 +87,20 @@ async def build_chunks(
                 ann[int(item["index"])] = item
             except (TypeError, ValueError):  # index 非数字:该条标注跳过
                 continue
+    # index 对位校验:模型偶发按 0 基编号,每段的运动提示词会整体错位挂到相邻段
+    # (内容事故且零报错)。检测到 0 基(有 0 号且没有最大号)整体 +1 校正;
+    # 仍对不上段的键丢弃(丢的段走确定性兜底,好过张冠李戴)。
+    expected = {row["index"] for row in rows}
+    if ann and 0 in ann and not (set(ann) & expected):
+        ann = {k + 1: v for k, v in ann.items()}
+    if ann:
+        misplaced = set(ann) - expected
+        if misplaced:
+            logger.warning(
+                "切段提示词 index 对不上段(多了 %s,期望 1-%d),这些段走兜底",
+                sorted(misplaced)[:10], len(expected),
+            )
+            ann = {k: v for k, v in ann.items() if k in expected}
 
     items = []
     for row, g in zip(rows, groups):

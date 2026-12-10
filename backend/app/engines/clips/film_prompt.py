@@ -128,10 +128,21 @@ async def build_clip_film_prompt(db: Session, row, progress=lambda s: None) -> d
         # 关掉逐字回落旧口径——这是「不挂包=今天的行为」承诺的兑现点。
         length_rule=_length_rule(db, total_s, length_guide),
     )
-    raw = await adapter.ask(prompt)
-    text = strip_fences(raw)
+    text = ""
+    last_err = ""
+    for attempt in range(1, 3):
+        # 整片提示词是这条线最贵的一次输出:网络抖动/空回包不该让用户整发重摇
+        try:
+            raw = await adapter.ask(prompt)
+        except Exception as exc:  # noqa: BLE001 — 重试一次,再失败才上屏
+            last_err = f"调用失败({str(exc)[:150]})"
+            continue
+        text = strip_fences(raw)
+        if text:
+            break
+        last_err = f"模型返回空内容(回包 {len(raw or '')} 字符)"
     if not text:
-        raise ClipFilmPromptError("模型返回了空内容,请重试一次。")
+        raise ClipFilmPromptError(f"整片提示词没生成({last_err}),请重试一次。")
     row.film_prompt = text
     db.commit()
     return {"chars": len(row.film_prompt), "duration_s": total_s}

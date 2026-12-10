@@ -160,6 +160,9 @@ async def write_episode_script(
     data: dict = {}
     last_err = "模型返回空内容"
     for attempt in range(1, _ATTEMPTS + 1):
+        if attempt > 1 and last_err:
+            # 盲重试治不了同一种错:把上一枪带数字的失败原因喂回去,模型才知道改什么
+            prompt = f"{prompt}\n上一版未通过可演检查:{last_err}。请修正该问题后重新输出完整JSON。"
         try:
             raw = await adapter.ask(prompt)
         except Exception as exc:  # noqa: BLE001

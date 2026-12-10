@@ -19,7 +19,7 @@ from app.db.models import (
     DramaTrailer,
     Project,
 )
-from app.engines.consistency.extractor import parse_llm_json
+from app.engines.common import parse_llm_json_checked, retime_to_target
 from app.engines.drama.common import (
     character_anchor_maps,
     clip,
@@ -171,15 +171,49 @@ async def generate_trailer(
         style_negative=style.negative,
         character_anchors="\n".join(char_lines),
     )
-    raw = await adapter.ask(prompt)
-    data = parse_llm_json(raw)
-
+    data: dict = {}
+    shots: list[dict] = []
+    last_err = ""
     by_name, by_alias = character_anchor_maps(db, project.id)
-    shots = _normalize_shots(data.get("shots") or [], style, by_name, by_alias)
-    if len(shots) < _MIN_SHOTS:
-        raise DramaTrailerError(
-            f"预告片镜头过少({len(shots)}/{_MIN_SHOTS}),请重试——素材可能太薄,先补几集分镜更好。"
+    for attempt in range(1, 3):
+        if attempt > 1 and last_err:
+            # 盲重试治不了同一种错:把上一枪带数字的失败原因喂回去
+            prompt = f"{prompt}\n上一版的问题:{last_err}。请修正后重新输出完整JSON。"
+        try:
+            raw = await adapter.ask(prompt)
+        except Exception as exc:  # noqa: BLE001 — 重试一次,再失败才上屏
+            last_err = f"调用失败({str(exc)[:150]})"
+            progress(f"第 {attempt}/2 次调用失败,重试中…")
+            continue
+        data, err = parse_llm_json_checked(raw)
+        if err:
+            last_err = f"输出解析失败({err})"
+            continue
+        shots = _normalize_shots(data.get("shots") or [], style, by_name, by_alias)
+        if len(shots) >= _MIN_SHOTS:
+            last_err = ""
+            break
+        last_err = (
+            f"预告片镜头过少({len(shots)}/{_MIN_SHOTS}),"
+            "请给满镜头数——素材可能太薄,先补几集分镜更好"
         )
+        progress(f"第 {attempt}/2 次{last_err},重试中…")
+    if last_err:
+        raise DramaTrailerError(last_err)
+
+    # 总时长确定性调平:混剪格的时长模型给得没数感,偏离目标 >15% 就按比例
+    # 缩放+水位微调到目标带内,画面与台词一字不动(零 LLM);调不平才如实带数字
+    got = sum(s["duration_s"] for s in shots)
+    tol = max(3, round(target_s * 0.15))
+    if abs(got - target_s) > tol and shots:
+        n = len(shots)
+        scale = target_s / got
+        scaled = [min(8, max(1, round(s["duration_s"] * scale))) for s in shots]
+        retimed = retime_to_target(scaled, [8] * n, target_s, tol)
+        if retimed is not None:
+            for s, d in zip(shots, retimed):
+                s["duration_s"] = d
+
     lines_out = []
     for item in (data.get("lines") or []):
         if not isinstance(item, dict):

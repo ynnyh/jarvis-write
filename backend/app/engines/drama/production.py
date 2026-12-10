@@ -19,7 +19,7 @@ from app.db.models import (
     DramaShot,
     Project,
 )
-from app.engines.consistency.extractor import parse_llm_json
+from app.engines.common import parse_llm_json_checked
 from app.engines.drama.common import (
     MODE_DESC,
     character_anchor_maps,
@@ -96,7 +96,12 @@ async def build_production_pack(
         shots_block=_shots_block(shots),
     )
     raw = await adapter.ask(prompt)
-    data = parse_llm_json(raw)
+    data, parse_err = parse_llm_json_checked(raw)
+    ann_parse_note = ""
+    if parse_err:
+        # 成片包的转场/TTS 润色标注是增值层:解析失败不拦交付(配音稿/估时/剪辑
+        # 备注全是确定性),但要显式告知降级——不能让人把「没跑成」当「就这水平」
+        ann_parse_note = f"AI 标注没有解析成功({parse_err[:150]}),转场已回默认「硬切」、TTS 提示按原文,可重新生成"
     ann: dict[int, dict] = {}
     for item in (data.get("shots") or []):
         if isinstance(item, dict) and item.get("seq") is not None:
@@ -168,6 +173,7 @@ async def build_production_pack(
         "dubbing": dubbing,
         "narration_full": "\n".join(narration_lines),
         "checklist": checklist,
+        "notice": ann_parse_note,
         "totals": {
             "shots": len(shots),
             "target_s": episode.duration_target_s,

@@ -654,7 +654,7 @@ def test_talk_full_pipeline_with_tts_cache(client: TestClient):
         return f"pt-{len(calls)}"
 
     async def fake_poll(base_url, token, task_id):
-        return "success", ["https://fake/result"]
+        return "success", ["https://fake/result"], ""
 
     async def fake_fetch(url, timeout_s=120):
         return _make_wav(8000, 3) if state["kind"] == "wav" else _MINI_MP4
@@ -693,7 +693,7 @@ def test_result_url_ssrf_blocked(client: TestClient):
         return "pt-ssrf"
 
     async def fake_poll(base_url, token, task_id):
-        return "success", ["http://10.0.0.5/v.mp4"]
+        return "success", ["http://10.0.0.5/v.mp4"], ""
 
     async def must_not_fetch(url, timeout_s=120):
         raise AssertionError("should have been blocked by net_guard")
@@ -749,7 +749,7 @@ def test_talk_long_audio_truncated_note(client: TestClient):
         return f"pt-{workflow_id}"
 
     async def fake_poll(base_url, token, task_id):
-        return "success", ["https://fake/result"]
+        return "success", ["https://fake/result"], ""
 
     state = {"kind": "wav"}
 

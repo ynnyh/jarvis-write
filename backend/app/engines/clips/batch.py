@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import Chapter, DramaCharacterCard, MoodClip, Project
 from app import live
-from app.engines.consistency.extractor import parse_llm_json
+from app.engines.common import parse_llm_json_checked, retime_to_target
 from app.engines.clips.common import group_chunks, shot_hint, steering_block, theme_label
 from app.engines.media.anchors import ensure_style_anchors, merge_negative
 from app.engines.media.negative import ensure_base
@@ -333,8 +333,23 @@ def _build_candidate(
         elif not _quote_grounded(quote_source, excerpts):
             cautions.append(f"金句原句未在正文节选中找到,请核实:{quote_source[:60]}")
     total = sum(s["duration_s"] for s in shots)
-    if abs(total - duration_s) > max(6, duration_s // 3):
-        cautions.append(f"分镜总时长 {total}s 与目标 {duration_s}s 偏差较大,拼接时注意")
+    # 总时长确定性调平:每格已钳 [1, 8],偏离目标超容差就按比例缩放+水位微调,
+    # 画面与台词一字不动(零 LLM)。调不平(格数太少铺不满)才如实警示,带差值。
+    tol = max(4, duration_s // 4)
+    if abs(total - duration_s) > tol:
+        n = len(shots)
+        scale = duration_s / total
+        scaled = [min(8, max(1, round(s["duration_s"] * scale))) for s in shots]
+        retimed = retime_to_target(scaled, [8] * n, duration_s, tol)
+        if retimed is not None:
+            for s, d in zip(shots, retimed):
+                s["duration_s"] = d
+            total = sum(retimed)
+        else:
+            cautions.append(
+                f"分镜总时长 {total}s 与目标 {duration_s}s 差 {abs(total - duration_s)}s"
+                f"且 {n} 格调不动(每格 1—8s),拼接时注意"
+            )
 
     # 定妆卡并入画风锚:定妆照与正片同受一条风格卡约束,文生图时一并贴上,
     # 出来的参考图才和正片一个气质(单靠角色描段出图,风格必漂)
@@ -462,15 +477,26 @@ async def _expand_one(
         feedback_block=expand_feedback_block(feedback),
         grounding_rule=grounding,
     )
+    last_err = ""
     for attempt in range(1, _EXPAND_ATTEMPTS + 1):
+        if attempt > 1 and last_err:
+            # 盲重试治不了同一种错:把上一枪带数字的失败原因喂回去
+            prompt = f"{prompt}\n上一版的问题:{last_err}。请修正后重新输出完整JSON。"
         try:
             adapter = get_adapter_for(Task.CLIPS_BATCH, timeout=300)
-            data = parse_llm_json(await adapter.ask(prompt))
+            raw = await adapter.ask(prompt)
+            data, err = parse_llm_json_checked(raw)
+            if err:
+                last_err = f"输出解析失败({err})"
+                logger.warning("本子「%s」%s(第 %d/%d 次)", take["take"], last_err, attempt, _EXPAND_ATTEMPTS)
+                continue
             cand = _build_candidate(take, data, style, duration_s, excerpts=excerpts)
             if cand is not None:
                 return cand
+            last_err = "没拿到分镜(shots 缺失或全缺画面描述)"
             logger.warning("本子「%s」展开没拿到分镜(第 %d/%d 次)", take["take"], attempt, _EXPAND_ATTEMPTS)
         except Exception as exc:  # noqa: BLE001 — 一条失败不许拖垮另外两条
+            last_err = str(exc)[:200]
             logger.warning(
                 "本子「%s」展开失败(第 %d/%d 次): %s", take["take"], attempt, _EXPAND_ATTEMPTS, exc
             )
@@ -495,33 +521,51 @@ async def generate_batch(
     if is_play:
         prompt_details += "\n**动画短剧额外要求**:environment_desc/atmosphere/continuity/beat_index 是必填字段;environment_desc 至少包含空间、两件关键陈设和相对位置;atmosphere 至少包含时段、光源方向、冷暖色温和空气感;同一主场景内保持空间连续,不要每格换背景。"
 
-    # ---- ① 风格卡 + 三条切入(小输出,一发)----
+    # ---- ① 风格卡 + 三条切入(小输出;整单的必经一步,失败全链路重烧——给重试+带原因)----
     progress("AI 正在定画风、想 3 个不同切入…" if not feedback.strip()
              else "AI 正在按你的意见想 3 个新切入…")
     adapter = get_adapter_for(Task.CLIPS_BATCH, timeout=300)
-    head = parse_llm_json(
-        await adapter.ask(
-            CLIPS_TAKES_PROMPT.format(
-                # 创作 Skill 包注入(docs/25 §2.4):用本函数开头算好的块。
-                skill_block=skill_block,
-                context_block=context,
-                structure_rules=structure_rules,
-                cliche_blacklist=CLIPS_CLICHE_BLACKLIST,
-                feedback_block=takes_feedback_block(clip.candidates or [], feedback),
-                takes_rule=takes_rule(getattr(clip, "mode", "mood") or "mood"),
-                quote_hint=(
-                    "本子核心金句在正文里的原句(逐字摘自节选;轻度改写时原句也照抄在此)"
-                    if excerpts
-                    else _GENERIC_QUOTE_PLACEHOLDER
-                ),
-                grounding_rule=grounding,
-            )
-        )
+    head_prompt = CLIPS_TAKES_PROMPT.format(
+        # 创作 Skill 包注入(docs/25 §2.4):用本函数开头算好的块。
+        skill_block=skill_block,
+        context_block=context,
+        structure_rules=structure_rules,
+        cliche_blacklist=CLIPS_CLICHE_BLACKLIST,
+        feedback_block=takes_feedback_block(clip.candidates or [], feedback),
+        takes_rule=takes_rule(getattr(clip, "mode", "mood") or "mood"),
+        quote_hint=(
+            "本子核心金句在正文里的原句(逐字摘自节选;轻度改写时原句也照抄在此)"
+            if excerpts
+            else _GENERIC_QUOTE_PLACEHOLDER
+        ),
+        grounding_rule=grounding,
     )
-    style = _norm_style(head)
-    takes = _norm_takes(head)
+    head: dict = {}
+    style: dict = {}
+    takes: list[dict] = []
+    last_err = ""
+    for attempt in range(1, _EXPAND_ATTEMPTS + 1):
+        prompt = head_prompt
+        if attempt > 1 and last_err:
+            prompt = f"{head_prompt}\n上一版的问题:{last_err}。请修正后重新输出完整JSON。"
+        try:
+            raw = await adapter.ask(prompt)
+        except Exception as exc:  # noqa: BLE001
+            last_err = f"调用失败({str(exc)[:150]})"
+            continue
+        data, err = parse_llm_json_checked(raw)
+        if err:
+            last_err = f"输出解析失败({err})"
+            continue
+        head = data
+        style = _norm_style(head)
+        takes = _norm_takes(head)
+        if len(takes) >= _MIN_CANDIDATES:
+            last_err = ""
+            break
+        last_err = f"切入方向只有 {len(takes)} 个(至少要 {_MIN_CANDIDATES} 个)"
     if len(takes) < _MIN_CANDIDATES:
-        raise ClipBatchError("AI 没给出足够的切入方向,请重试。")
+        raise ClipBatchError(f"AI 没给出足够的切入方向({last_err}),请重试。")
 
     # ---- ② 三发并行展开(各自重试;一发失败不影响其他)----
     duration_s = clip.duration_s  # 先取出来:并发协程里不碰 ORM 行(见 _expand_one)
@@ -529,9 +573,11 @@ async def generate_batch(
 
     job_id = live.current_job_id.get() or ""
 
-    async def run(take: dict) -> dict | None:
+    async def run(take: dict, idx: int) -> dict | None:
         nonlocal done
-        step_key = f"take:{take.get('index', done)}"
+        # step_key 用切入序号:三条并行协程的检查点此前全写 "take:0" 互相覆盖,
+        # 失败条会把成功条的状态盖成 failed(观测数据丢 2/3)
+        step_key = f"take:{idx}"
         cand = await _expand_one(
             take, style, duration_s, context, grounding, excerpts,
             structure_rules=structure_rules, prompt_details=prompt_details,
@@ -545,7 +591,7 @@ async def generate_batch(
                     "shots": len(cand.get("shots") or []),
                 })
             else:
-                record_step(job_id, step_key, "failed", error="展开失败")
+                record_step(job_id, step_key, "failed", error="展开失败(详见日志)")
         if cand and is_play:
             _normalize_play_beats(cand, duration_s)
             missing = [
@@ -563,10 +609,17 @@ async def generate_batch(
         progress(f"已出 {done}/{len(takes)} 个本子…")
         return cand
 
-    results = await asyncio.gather(*(run(t) for t in takes))
+    results = await asyncio.gather(*(run(t, i) for i, t in enumerate(takes)))
     candidates = [c for c in results if c]
     if len(candidates) < _MIN_CANDIDATES:
-        raise ClipBatchError("候选本子过少,请重试。")
+        dead = [
+            f"「{t['take']}」:{last_err or '未知原因'}"
+            for t, c in zip(takes, results) if not c
+        ]
+        raise ClipBatchError(
+            f"候选本子过少(要 {_MIN_CANDIDATES} 个,只成了 {len(candidates)} 个;"
+            f"失败切入:{';'.join(dead[:3])}),请重试。"
+        )
     if len(candidates) < len(takes):
         logger.warning("%d/%d 条切入展开失败,按现有候选交付", len(takes) - len(candidates), len(takes))
 

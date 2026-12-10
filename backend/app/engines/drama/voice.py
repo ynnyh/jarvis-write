@@ -9,7 +9,8 @@ from __future__ import annotations
 from sqlalchemy.orm import Session
 
 from app.db.models import DramaCharacterCard, Project
-from app.engines.consistency.extractor import parse_llm_json
+from app.engines.common import parse_llm_json_checked
+from app.engines.drama.characters import DramaAssetError
 from app.engines.drama.common import character_card_dict, clip, style_card
 from app.engines.drama.gender import gender_tag
 from app.llm.router import Task, get_adapter_for
@@ -58,18 +59,39 @@ async def generate_voice_cast(
         cards_block="\n".join(lines),
     )
     raw = await adapter.ask(prompt)
-    data = parse_llm_json(raw)
+    data, parse_err = parse_llm_json_checked(raw)
+    if parse_err:
+        raise DramaAssetError(f"声线选型没出成(输出解析失败:{parse_err}),请重试。")
 
-    by_name = {c.name: c for c in unlocked}
+    # 名字宽容匹配(与 characters._norm_name 同口径):模型爱写「沈砚(男主)」
+    # 这类带注脚的名字,精确匹配会整批落空。归一化后再对;0 命中说明模型
+    # 给的全是陌生名字——烧了一次调用还零写入,必须报错带双方名单,不能静默成功。
+    import re as _re
+
+    def _norm_name(v: str) -> str:
+        return _re.sub(r"[\s()（）\[\]【】—·-]", "", str(v or "")).lower()
+
+    by_exact = {c.name: c for c in unlocked}
+    by_norm = {_norm_name(c.name): c for c in unlocked}
+    matched = 0
+    model_names: list[str] = []
     for item in (data.get("casts") or []):
         if not isinstance(item, dict):
             continue
         name = clip(item.get("name"), 200)
-        target = by_name.get(name)
+        if name:
+            model_names.append(name)
+        target = by_exact.get(name) or by_norm.get(_norm_name(name))
         if target is None:
             continue
+        matched += 1
         target.tts_hint = clip(item.get("tts_hint"), 300)
         target.reading_notes = clip(item.get("reading_notes"), 200)
+    if not matched and unlocked and model_names:
+        raise DramaAssetError(
+            f"声线选型没对上任何角色(模型报的名字:{'、'.join(model_names[:6])};"
+            f"待选角色:{'、'.join(c.name for c in unlocked[:6])}),请重试。"
+        )
 
     db.commit()
     return {

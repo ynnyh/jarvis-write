@@ -27,8 +27,13 @@ DOWNLOAD_TIMEOUT_S = 120
 
 # 平台的状态词有点随性:文档写 SUCCESS/FAILED,实测返回过 completed——
 # 归一到 success/failed/running 三态,别让上游措辞打进状态机。
+# fail 词表要盖住各种终态措辞:canceled/cancelled/aborted/expired/timeout 这些
+# 是终态不是「还在跑」——漏掉会被当 running 空转满轮询预算(600s)才超时。
 _SUCCESS_WORDS = {"success", "completed", "successful", "succeeded"}
-_FAIL_WORDS = {"failed", "fail", "error"}
+_FAIL_WORDS = {
+    "failed", "fail", "error", "canceled", "cancelled", "cancel",
+    "aborted", "abort", "expired", "timeout", "timed_out", "timedout",
+}
 
 
 class RenderError(RuntimeError):
@@ -89,7 +94,9 @@ async def submit(base_url: str, token: str, workflow_id: str, params: dict) -> s
         async with httpx.AsyncClient(timeout=SUBMIT_TIMEOUT_S) as client:
             resp = await client.post(url, json=params, headers=_headers(token))
     except httpx.TimeoutException as exc:
-        raise RenderError("提交出片任务超时,请检查网络后重试。") from exc
+        raise RenderError(
+            f"提交出片任务超时(等了 {SUBMIT_TIMEOUT_S} 秒),请检查网络后重试。"
+        ) from exc
     except httpx.HTTPError as exc:
         raise RenderError(f"连接出片平台失败:{exc}") from exc
     if resp.status_code != 200:
@@ -99,7 +106,9 @@ async def submit(base_url: str, token: str, workflow_id: str, params: dict) -> s
     try:
         body = resp.json()
     except ValueError as exc:
-        raise RenderError("出片平台返回了无法解析的响应。") from exc
+        raise RenderError(
+            f"出片平台返回了无法解析的响应:{resp.text[:200]}"
+        ) from exc
     data = body.get("data") or {}
     task_id = str(data.get("task_id") or "")
     code = str(body.get("code") or "")
@@ -108,8 +117,8 @@ async def submit(base_url: str, token: str, workflow_id: str, params: dict) -> s
     return task_id
 
 
-async def poll(base_url: str, token: str, task_id: str) -> tuple[str, list[str]]:
-    """查一次任务状态,返回 (归一化状态, 结果文件 URL 列表)。
+async def poll(base_url: str, token: str, task_id: str) -> tuple[str, list[str], str]:
+    """查一次任务状态,返回 (归一化状态, 结果文件 URL 列表, 平台失败原因原文)。
 
     故障分三档:401/402/403 是令牌/余额问题,快失败说人话;网络异常、其他非 200、
     响应截断是瞬时故障,抛 PollTransientError 交 poll_with_retry 带计数容忍。
@@ -138,7 +147,12 @@ async def poll(base_url: str, token: str, task_id: str) -> tuple[str, list[str]]
         for r in (data.get("results") or [])
         if isinstance(r, dict) and r.get("url")
     ]
-    return status, urls
+    # 平台 body 里的失败原因要带出去(工作流报错/GPU OOM/参数被拒)——2026-12 排查:
+    # 旧版只抽 status+urls,失败一律「平台生成出错,请稍后重试」,诊断全靠猜
+    detail = str(
+        data.get("error") or data.get("msg") or body.get("msg") or body.get("error") or ""
+    ).strip()[:300]
+    return status, urls, detail
 
 
 # 连续瞬时失败的容忍上限:单次抖动常见,连着 5 次基本就是链路断了——
@@ -146,12 +160,12 @@ async def poll(base_url: str, token: str, task_id: str) -> tuple[str, list[str]]
 MAX_CONSECUTIVE_POLL_FAILURES = 5
 
 
-async def poll_with_retry(base_url: str, token: str, task_id: str) -> tuple[str, list[str]]:
+async def poll_with_retry(base_url: str, token: str, task_id: str) -> tuple[str, list[str], str]:
     """轮询一次任务状态,对瞬时故障带计数容忍;终态(成功/失败)与钱的问题直接返回/抛出。"""
     streak = 0
     while True:
         try:
-            status, urls = await poll(base_url, token, task_id)
+            status, urls, detail = await poll(base_url, token, task_id)
         except PollTransientError as exc:
             streak += 1
             if streak >= MAX_CONSECUTIVE_POLL_FAILURES:
@@ -160,7 +174,7 @@ async def poll_with_retry(base_url: str, token: str, task_id: str) -> tuple[str,
                 ) from exc
             logger.warning("轮询 %s 第 %d 次瞬时失败,继续等: %s", task_id, streak, exc)
             continue
-        return status, urls
+        return status, urls, detail
 
 
 # 重定向跟跳上限:正常 CDN 一两次到位,转圈超过 5 次基本是在被遛,别陪跑。
@@ -186,25 +200,32 @@ async def fetch_bytes(url: str, timeout_s: int = DOWNLOAD_TIMEOUT_S) -> bytes:
         reason = check_public_url(current)
         if reason:
             raise SSRFBlocked(reason)
-        async with httpx.AsyncClient(timeout=timeout_s, follow_redirects=False) as client:
-            # 流式读 + 体积两头堵:Content-Length 声明超限一个字节都不读,
-            # 实际字节收满上限即断连接,内存占用封顶
-            async with client.stream("GET", current) as resp:
-                if resp.status_code in _REDIRECT_CODES and resp.headers.get("location"):
-                    current = urljoin(current, resp.headers["location"])  # 相对 Location 要按当前跳解析
-                    continue
-                if resp.status_code != 200:
-                    raise RenderError(f"下载文件失败(HTTP {resp.status_code}):{url[:120]}")
-                declared = resp.headers.get("content-length")
-                if declared and declared.isdigit() and int(declared) > MAX_DOWNLOAD_BYTES:
-                    raise RenderError(_OVERSIZE_MSG)
-                chunks: list[bytes] = []
-                received = 0
-                async for chunk in resp.aiter_bytes():
-                    received += len(chunk)
-                    if received > MAX_DOWNLOAD_BYTES:
+        try:
+            async with httpx.AsyncClient(timeout=timeout_s, follow_redirects=False) as client:
+                # 流式读 + 体积两头堵:Content-Length 声明超限一个字节都不读,
+                # 实际字节收满上限即断连接,内存占用封顶
+                async with client.stream("GET", current) as resp:
+                    if resp.status_code in _REDIRECT_CODES and resp.headers.get("location"):
+                        current = urljoin(current, resp.headers["location"])  # 相对 Location 要按当前跳解析
+                        continue
+                    if resp.status_code != 200:
+                        raise RenderError(f"下载文件失败(HTTP {resp.status_code}):{url[:120]}")
+                    declared = resp.headers.get("content-length")
+                    if declared and declared.isdigit() and int(declared) > MAX_DOWNLOAD_BYTES:
                         raise RenderError(_OVERSIZE_MSG)
-                    chunks.append(chunk)
+                    chunks: list[bytes] = []
+                    received = 0
+                    async for chunk in resp.aiter_bytes():
+                        received += len(chunk)
+                        if received > MAX_DOWNLOAD_BYTES:
+                            raise RenderError(_OVERSIZE_MSG)
+                        chunks.append(chunk)
+        except httpx.HTTPError as exc:
+            # 下载超时/断连包成人话:裸 httpx 异常穿透上层只 catch RenderError/
+            # SSFBlocked,上屏会是英文堆栈(2026-12 审计)
+            raise RenderError(
+                f"下载文件失败(网络异常,超时 {timeout_s} 秒):{exc}"
+            ) from exc
         break
     else:
         raise RenderError(f"下载地址重定向次数过多(超过 {MAX_REDIRECTS} 次),已放弃。")

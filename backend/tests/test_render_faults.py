@@ -126,7 +126,7 @@ def test_poll_with_retry_transient_then_success(monkeypatch):
             "data": {"status": "SUCCESS", "results": [{"url": "https://x/v.mp4"}]}})
 
     _patch_transport(monkeypatch, handler)
-    status, urls = asyncio.run(client.poll_with_retry(BASE, "tok", "t1"))
+    status, urls, _detail = asyncio.run(client.poll_with_retry(BASE, "tok", "t1"))
     assert status == "success" and urls == ["https://x/v.mp4"]
 
 
@@ -151,7 +151,7 @@ def test_poll_with_retry_success_resets_streak(monkeypatch):
 
     async def drive():
         for _ in range(10):  # 10 轮:每轮两败一成,计数次次被清零
-            status, _ = await client.poll_with_retry(BASE, "tok", "t1")
+            status, _urls, _detail = await client.poll_with_retry(BASE, "tok", "t1")
             if status != "running":
                 return status
         return "running"

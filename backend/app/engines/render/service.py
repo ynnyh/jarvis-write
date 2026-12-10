@@ -107,7 +107,12 @@ async def start_render(progress, spec: dict) -> dict:
     此前只有部分路径记得标,首帧解析/配音/提交平台被拒这些 submit 前的失败
     会让任务行永挂「排队中」,只能等服务重启被启动清理捞走。
     """
-    task_id = int(spec["task_id"])
+    try:
+        task_id = int(spec.get("task_id") or 0)
+    except (TypeError, ValueError):
+        raise RenderError(f"出片任务参数坏了(task_id 不是数字:{spec.get('task_id')!r})") from None
+    if not task_id:
+        raise RenderError("出片任务参数缺 task_id,请重新提交。")
     try:
         if spec["kind"] == "synth":
             return await _run_synth_job(progress, spec, task_id)
@@ -257,11 +262,17 @@ async def _wait_result(progress, base_url: str, token: str, provider_task_id: st
     while waited < POLL_BUDGET_S:
         await asyncio.sleep(POLL_INTERVAL_S)
         waited += POLL_INTERVAL_S
-        status, urls = await poll_with_retry(base_url, token, provider_task_id)
+        status, urls, detail = await poll_with_retry(base_url, token, provider_task_id)
         if status == "success":
             return [u for u in urls if u]
         if status == "failed":
-            raise RenderError(f"{what}失败:平台生成出错,请稍后重试。")
+            # 服务商原文并入:平台报「工作流出错/GPU OOM/参数被拒」时,用户与
+            # 排查都要看见原文,而不是一句「请稍后重试」
+            reason = f"(平台原因:{detail})" if detail else ""
+            raise RenderError(
+                f"{what}失败{reason}:平台任务 {provider_task_id}。请稍后重试;"
+                "反复失败请到「设置 → 出片引擎」检查工作流与参数。"
+            )
         if waited % 20 == 0:
             progress(f"{what}中…已等待 {waited} 秒")
     raise RenderError(

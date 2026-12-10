@@ -11,7 +11,7 @@ from __future__ import annotations
 from sqlalchemy.orm import Session
 
 from app.db.models import DramaStyleCard, Project
-from app.engines.consistency.extractor import parse_llm_json
+from app.engines.common import parse_llm_json_checked
 from app.engines.drama.common import (
     book_block,
     clip,
@@ -55,7 +55,14 @@ async def generate_style_card(
         direction_directive=direction_directive(direction),
     )
     raw = await adapter.ask(prompt)
-    data = parse_llm_json(raw)
+    data, parse_err = parse_llm_json_checked(raw)
+    if parse_err:
+        raise DramaStyleError(f"美术风格卡没出成(输出解析失败:{parse_err}),请重试。")
+
+    # 空卡不落库:模型输出崩坏时 style_cn/style_en 全空,存进库后下游的
+    # 「先生成美术风格卡」门槛会把明明生成过的用户往回指(排查白走一趟)
+    if not (clip(data.get("style_cn"), 400) or clip(data.get("style_en"), 400)):
+        raise DramaStyleError("风格卡输出是空的(模型输出崩坏),请重试一次。")
 
     card = (
         db.query(DramaStyleCard)
@@ -92,7 +99,9 @@ async def recommend_directions(
         directions_block=directions_block,
     )
     raw = await adapter.ask(prompt)
-    data = parse_llm_json(raw)
+    data, parse_err = parse_llm_json_checked(raw)
+    if parse_err:
+        raise DramaStyleError(f"画风方向推荐没出成(输出解析失败:{parse_err}),请重试。")
 
     by_key = {d["key"]: d for d in DIRECTIONS}
     out: list[dict] = []

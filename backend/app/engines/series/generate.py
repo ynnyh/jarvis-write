@@ -65,6 +65,9 @@ async def suggest_character_ideas(direction: str, style_hints: str = "") -> list
     )
     last_err = ""
     for attempt in range(1, _ATTEMPTS + 1):
+        if attempt > 1 and last_err:
+            # 盲重试治不了同一种错:把上一枪带数字的失败原因喂回去
+            prompt = f"{prompt}\n上一版的问题:{last_err}。请修正后重新输出完整JSON。"
         try:
             adapter = get_adapter_for(Task.SERIES_IDEA, timeout=300)
             ideas = parse_llm_json(await adapter.ask(prompt)).get("ideas")
@@ -100,6 +103,8 @@ async def suggest_plots(character: SeriesCharacter, used: list[str] | None = Non
     )
     last_err = ""
     for attempt in range(1, _ATTEMPTS + 1):
+        if attempt > 1 and last_err:
+            prompt = f"{prompt}\n上一版的问题:{last_err}。请修正后重新输出完整JSON。"
         try:
             adapter = get_adapter_for(Task.SERIES_IDEA, timeout=300)
             plots = parse_llm_json(await adapter.ask(prompt)).get("plots")
@@ -127,6 +132,8 @@ async def draft_look(brief: str, direction: str, style_hints: str = "") -> str:
     )
     last_err = ""
     for attempt in range(1, _ATTEMPTS + 1):
+        if attempt > 1 and last_err:
+            prompt = f"{prompt}\n上一版的问题:{last_err}。请修正后重新输出完整JSON。"
         try:
             adapter = get_adapter_for(Task.SERIES_LOOK, timeout=300)
             data = parse_llm_json(await adapter.ask(prompt))
@@ -160,6 +167,8 @@ async def generate_episode(
     last_err = ""
     for attempt in range(1, _ATTEMPTS + 1):
         progress(f"AI 正在写第 {episode.id} 集的成片提示词…(第 {attempt} 次)")
+        if attempt > 1 and last_err:
+            prompt = f"{prompt}\n上一版的问题:{last_err}。请修正后重新输出完整JSON。"
         try:
             adapter = get_adapter_for(Task.SERIES_PROMPT, timeout=300)
             data = parse_llm_json(await adapter.ask(prompt))

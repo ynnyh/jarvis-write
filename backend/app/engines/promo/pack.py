@@ -7,10 +7,14 @@
 """
 from __future__ import annotations
 
+import logging
+
 from sqlalchemy.orm import Session
 
 from app.db.models import PromoPlan, PromoShot
-from app.engines.consistency.extractor import parse_llm_json
+from app.engines.common import parse_llm_json_checked
+
+logger = logging.getLogger("jarvis-write.promo.pack")
 from app.engines.media.text import clip
 from app.llm.router import Task, get_adapter_for
 from app.prompts.promo import PROMO_PACK_PROMPT
@@ -38,8 +42,14 @@ async def build_pack(db: Session, plan: PromoPlan, progress=lambda s: None) -> d
     adapter = get_adapter_for(Task.PROMO_PACK, timeout=300)
     prompt = PROMO_PACK_PROMPT.format(duration_s=plan.duration_s, shots_block=shots_block)
     raw = await adapter.ask(prompt)
-    data = parse_llm_json(raw)
+    data, parse_err = parse_llm_json_checked(raw)
     ann: dict[int, dict] = {}
+    parse_problem = ""
+    if parse_err:
+        # 成片包的转场/配乐标注是增值层:解析失败不拦交付(配音/剪辑清单全是确定性),
+        # 但要显式告知降级,不能让用户把「没跑成」误当「就这水平」
+        parse_problem = f"AI 标注没有解析成功({parse_err}),转场/配乐建议已回默认值,可重新生成"
+        logger.warning("宣传片成片包标注解析失败:%s", parse_err)
     for item in (data.get("shots") or []):
         if isinstance(item, dict) and item.get("seq") is not None:
             try:
@@ -97,6 +107,7 @@ async def build_pack(db: Session, plan: PromoPlan, progress=lambda s: None) -> d
         "dubbing": dubbing,
         "narration_full": "\n".join(narration),
         "checklist": checklist,
+        "notice": parse_problem,
         "totals": {
             "shots": len(shots),
             "target_s": plan.duration_s,

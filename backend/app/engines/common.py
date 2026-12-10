@@ -149,6 +149,44 @@ def _repair_prompt(raw: str, problems: str) -> str:
     return _REPAIR_INSTRUCTION.format(problems=problems) + _strip_fence(raw)
 
 
+def retime_to_target(
+    floors: list[int], caps: list[int], target: int, tol: int
+) -> list[int] | None:
+    """把每拍时长确定性重排到目标时长带内(整数秒水位分配)。
+
+    背景(2026-12 用户反馈):模型对「台词字数↔秒数」没数感,动画/漫剧/情绪短片
+    各线的剧本与分镜总时长反复超发/欠发,旧逻辑硬校验+模糊报错+盲重试,用户重摇
+    七八次每次白烧 8k token。这里的口径:**内容一字不动,只重排时长**——从每拍的
+    地板(台词/对白说得完的物理下限)起,轮转 +1 秒直到合计命中目标;地板和已超出
+    容差带(内容密度超标,物理装不下)或全顶格仍差到容差外(拍数太少)才返回 None,
+    交给上层带数字报错重试。
+
+    floors[i] ≥ 1 的物理下限;caps[i] 每拍上限;命中 |sum-target| ≤ tol(取正中 target)。
+    """
+    if sum(floors) > target + tol:
+        return None
+    d = list(floors)
+    need = target - sum(d)
+    if need < 0:
+        # 地板和落在容差带内但高于 target:就停在地板上(合法且够近)
+        return d
+    # 轮转 +1 秒直到合计命中 target;一轮扫完没有任何拍还能加(全顶格)就收手:
+    # 收手时的合计若仍在容差带内也算命中,带外才算不可行
+    n = len(d)
+    while need > 0:
+        added = False
+        for j in range(n):
+            if need == 0:
+                break
+            if d[j] < caps[j]:
+                d[j] += 1
+                need -= 1
+                added = True
+        if not added:
+            return d if abs(sum(d) - target) <= tol else None
+    return d
+
+
 def _stitch(raw: str, cont: str) -> str:
     """把续写片段接到半截输出后面(两者都先剥围栏)。"""
     return _strip_fence(raw) + _strip_fence(cont)

@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import re
 import json
 
@@ -26,6 +27,7 @@ from app.engines.anime.common import (
     genre_of,
     merge_cast_locked,
     norm_cast,
+    retime_to_target,
     shot_cap_for,
 )
 from app.engines.creative import render_goal, select_candidates
@@ -494,7 +496,22 @@ def _norm_shots(shots: object, total_s: int, max_duration: int = 5) -> list[dict
     got = sum(s["duration_s"] for s in out)
     tol = max(8, total_s // 15)  # 长集容差随时长放大(与剧本校验同口径)
     if abs(got - total_s) > tol:
-        raise ValueError(f"分镜总时长 {got} 秒,离目标 {total_s} 秒太远")
+        # 先确定性重排:每镜地板=对白说得完的物理下限(5字/秒,与 validate_script_shots
+        # 同口径),水位分配到目标正中,画面与台词一字不动(2026-12:时长硬校验+盲重试
+        # 让用户连摇七八次每次白烧 8k token,而钳位后的解空间几乎总能本地调平)。
+        floors = [
+            max(2, math.ceil(len(str(s.get("dialogue") or "")) / 5))
+            for s in out
+        ]
+        retimed = retime_to_target(floors, [max_duration] * len(floors), total_s, tol)
+        if retimed is None:
+            raise ValueError(
+                f"分镜总时长 {got} 秒,离目标 {total_s} 秒太远:"
+                f"{len(out)} 镜按台词最少需要 {sum(floors)} 秒、每镜上限 {max_duration} 秒"
+                f"最多 {sum([max_duration] * len(floors))} 秒,请增减镜头数"
+            )
+        for s, dur in zip(out, retimed):
+            s["duration_s"] = dur
     return out
 
 

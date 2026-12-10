@@ -6,7 +6,7 @@ from __future__ import annotations
 from sqlalchemy.orm import Session
 
 from app.db.models import PromoPlan
-from app.engines.consistency.extractor import parse_llm_json
+from app.engines.common import parse_llm_json_checked
 from app.engines.media.directions import direction_directive, direction_label
 from app.engines.media.text import clip
 from app.engines.promo.common import angles_block
@@ -34,7 +34,9 @@ async def generate_style(db: Session, plan: PromoPlan, progress=lambda s: None) 
         direction_directive=direction_directive(direction),
     )
     raw = await adapter.ask(prompt)
-    data = parse_llm_json(raw)
+    data, parse_err = parse_llm_json_checked(raw)
+    if parse_err:
+        raise PromoAssetError(f"地标卡没出成(输出解析失败:{parse_err}),请重试。")
     plan.style_name = clip(data.get("style_name"), 60)
     plan.style_cn = clip(data.get("style_cn"), 400)
     plan.style_en = clip(data.get("style_en"), 400)
@@ -77,7 +79,9 @@ async def generate_landmarks(db: Session, plan: PromoPlan, progress=lambda s: No
         material_block=(plan.material_notes or "").strip() or "(无)",
     )
     raw = await adapter.ask(prompt)
-    data = parse_llm_json(raw)
+    data, parse_err = parse_llm_json_checked(raw)
+    if parse_err:
+        raise PromoAssetError(f"地标卡没出成(输出解析失败:{parse_err}),请重试。")
     out = []
     for item in (data.get("landmarks") or []):
         if not isinstance(item, dict):

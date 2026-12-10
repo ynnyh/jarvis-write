@@ -60,11 +60,21 @@ def episode_token_budget(total_s: int) -> int:
     return min(65536, max(8192, int(total_s) * 100))
 
 
+def retime_to_target(
+    floors: list[int], caps: list[int], target: int, tol: int
+) -> list[int] | None:
+    """把每拍时长确定性重排到目标时长带内(整数秒水位分配)。共用实现收在
+    engines.common(出片五线禁互 import,这里是 anime 侧的再导出别名),"""
+    from app.engines.common import retime_to_target as _impl
+
+    return _impl(floors, caps, target, tol)
+
+
 __all__ = [
     "ANIME_GENRES", "AnimeError", "CATCH_MAX", "EPISODE_S_MIN",
     "EP_TITLE_MAX", "MAX_CAST", "MAX_SHOTS", "PREMISE_MAX", "STATUS_CN",
     "TITLE_MAX", "VALID_SEGMENT_S", "episode_token_budget", "genre_of",
-    "shot_cap_for", "valid_genres",
+    "retime_to_target", "shot_cap_for", "valid_genres",
 ]
 
 

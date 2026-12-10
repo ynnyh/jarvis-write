@@ -22,7 +22,7 @@ from app.db.models import (
     DramaShot,
     Project,
 )
-from app.engines.consistency.extractor import parse_llm_json
+from app.engines.common import parse_llm_json_checked, retime_to_target
 from app.engines.drama.common import coerce_int, episode_dict, shots_payload
 from app.llm.router import Task, get_adapter_for
 from app.prompts.drama import STORYBOARD_PROMPT
@@ -35,8 +35,11 @@ from app.engines.skills.packs import render_project_skill_block
 _SEC_PER_SHOT_MIN = 1
 _CAP_FLOOR = 8
 _CAP_CEIL = 120
-# 分镜总时长低于目标的这个比例,就提示「短了」(留一点正常的取舍余量)
-_SHORT_RATIO = 0.8
+_CELL_MAX_S = 10    # 单格时长钳位上限(与 coerce_int 同口径)
+# 分镜总时长偏离目标超过这个比例,就做确定性调平(内容一字不动,只重排时长;
+# 2026-12 排查:旧逻辑只给一句 note 让用户整发重摇,一次重摇烧数千 token)
+_OFF_RATIO = 0.1
+_ATTEMPTS = 2       # 截断/解析失败是常态,第二发带着上一枪的数字问题修
 
 
 def shot_cap(duration_target_s: int) -> int:
@@ -103,8 +106,35 @@ async def build_storyboard(
         character_names="、".join(character_names) or "(暂无角色卡,按剧本人名)",
         lines_block=lines_block,
     )
-    raw = await adapter.ask(prompt)
-    data = parse_llm_json(raw)
+    data: dict = {}
+    last_err = ""
+    for attempt in range(1, _ATTEMPTS + 1):
+        if attempt > 1 and last_err:
+            # 盲重试治不了同一种错:把上一枪带数字的失败原因喂回去
+            prompt = f"{prompt}\n上一版的问题:{last_err}。请修正后重新输出完整JSON。"
+        try:
+            raw = await adapter.ask(prompt)
+        except Exception as exc:  # noqa: BLE001 — 重试一次,再失败才上屏
+            last_err = f"调用失败({str(exc)[:150]})"
+            progress(f"第 {attempt}/{_ATTEMPTS} 次拆分镜调用失败,重试中…")
+            continue
+        data, err = parse_llm_json_checked(raw)
+        if err:
+            last_err = f"输出解析失败({err})"
+            progress(f"第 {attempt}/{_ATTEMPTS} 次输出解析失败,带着原因重试…")
+            continue
+        usable = [
+            x for x in (data.get("shots") or [])
+            if isinstance(x, dict) and str(x.get("action_desc") or "").strip()
+        ]
+        if usable:
+            last_err = ""
+            break
+        raw_n = len(data.get("shots") or [])
+        last_err = f"分镜格不可用(返回 {raw_n} 条,全部缺画面描述或格式不对)"
+        progress(f"第 {attempt}/{_ATTEMPTS} 次{last_err},重试中…")
+    if last_err:
+        raise DramaStoryboardError(f"分镜没拆好:{last_err}")
 
     shots_out: list[dict] = []
     dropped = 0
@@ -134,6 +164,30 @@ async def build_storyboard(
     if not shots_out:
         raise DramaStoryboardError("分镜结果为空,请重试(或先重写剧本)。")
 
+    # 总时长确定性调平:偏离目标 >10% 就重排各格时长(内容一字不动),零 LLM。
+    # 先按比例缩放保住模型的快慢节奏,钳进 [1, 10] 后水位微调到目标正中;
+    # 调不平(格数太少铺不满/太多压不短)才如实告知,报错带目标/实际/差值。
+    target_s = int(episode.duration_target_s or 0)
+    tol = max(3, round(target_s * _OFF_RATIO))
+    total_s = sum(s["duration_s"] for s in shots_out)
+    retimed_note = ""
+    if target_s and abs(total_s - target_s) > tol:
+        n = len(shots_out)
+        durs = [s["duration_s"] for s in shots_out]
+        scale = target_s / total_s
+        scaled = [min(_CELL_MAX_S, max(_SEC_PER_SHOT_MIN, round(d * scale))) for d in durs]
+        retimed = retime_to_target(scaled, [_CELL_MAX_S] * n, target_s, tol)
+        if retimed is None:
+            retimed = retime_to_target([_SEC_PER_SHOT_MIN] * n, [_CELL_MAX_S] * n, target_s, tol)
+        if retimed is not None:
+            for spec, d in zip(shots_out, retimed):
+                spec["duration_s"] = d
+            total_s = sum(retimed)
+            retimed_note = (
+                f"(原拆 {sum(durs)} 秒离目标 {target_s} 秒偏远,"
+                f"已自动调平到 {total_s} 秒,画面与台词未动)"
+            )
+
     db.query(DramaShot).filter(DramaShot.episode_id == episode.id).delete(
         synchronize_session=False
     )
@@ -155,10 +209,14 @@ async def build_storyboard(
             f"AI 多给了 {dropped} 格,已按上限 {cap} 格截断"
             f"(上限按目标 {episode.duration_target_s} 秒算)"
         )
-    if total_s < episode.duration_target_s * _SHORT_RATIO:
+    if retimed_note:
+        notes.append(retimed_note)
+    elif target_s and abs(total_s - target_s) > tol:
+        # 确定性调平也救不平(格数太少铺不满/太多压不短):带全部数字如实告知
         notes.append(
-            f"分镜总时长 {total_s} 秒,短于目标 {episode.duration_target_s} 秒——"
-            "可「重新拆分镜」,或手动加格/调单格时长"
+            f"分镜总时长 {total_s} 秒,离目标 {episode.duration_target_s} 秒差 "
+            f"{abs(total_s - episode.duration_target_s)} 秒且 {len(shots)} 格调平不动"
+            "(每格 1—10 秒)——可「重新拆分镜」,或手动加格/调单格时长"
         )
     return {
         "episode": episode_dict(episode),

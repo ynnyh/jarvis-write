@@ -215,7 +215,7 @@ def shot_video_paste(
 # =============== 视频段计划(治「一次最多 15 秒,再在画布里拼」)===============
 
 def normalize_limit(raw: object) -> int:
-    """把用户给的上限收敛到常见档位(1-15 秒内自由值也放行,别替用户做决定)。"""
+    """把用户给的上限收敛到合法区间(1-60 秒自由值放行,别替用户做决定)。"""
     try:
         n = int(float(str(raw).strip()))
     except (TypeError, ValueError):

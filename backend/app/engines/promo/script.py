@@ -3,10 +3,12 @@
 """解说词:按锁定的创作简报写旁白脚本(素材点硬约束——史实/数据只可引用,不可编造)。"""
 from __future__ import annotations
 
+import logging
+
 from sqlalchemy.orm import Session
 
 from app.db.models import PromoPlan
-from app.engines.consistency.extractor import parse_llm_json
+from app.engines.common import parse_llm_json_checked
 from app.engines.promo.assets import _brief_block
 from app.engines.promo.common import clip
 from app.llm.router import Task, get_adapter_for
@@ -14,6 +16,9 @@ from app.prompts.promo import PROMO_SCRIPT_PROMPT
 from app.engines.skills.packs import render_skill_block
 
 _MAX_LINES = 24
+
+
+logger = logging.getLogger("jarvis-write.promo.script")
 
 
 class PromoScriptError(ValueError):
@@ -35,27 +40,45 @@ async def write_script(db: Session, plan: PromoPlan, progress=lambda s: None) ->
         brief_block=_brief_block(plan),
         material_block=(plan.material_notes or "").strip() or "(无素材点——提醒:文案只能写意象,不得出现任何数字与史实)",
     )
-    raw = await adapter.ask(prompt)
-    data = parse_llm_json(raw)
-
-    lines = []
-    for item in (data.get("lines") or []):
-        if not isinstance(item, dict):
+    data: dict = {}
+    lines: list[dict] = []
+    last_err = ""
+    for attempt in range(1, 3):
+        if attempt > 1 and last_err:
+            # 盲重试治不了同一种错:把上一枪带数字的失败原因喂回去
+            prompt = f"{prompt}\n上一版的问题:{last_err}。请修正后重新输出完整JSON。"
+        try:
+            raw = await adapter.ask(prompt)
+        except Exception as exc:  # noqa: BLE001 — 重试一次,再失败才上屏
+            last_err = f"调用失败({str(exc)[:150]})"
             continue
-        text = clip(item.get("text"), 200)
-        if not text:
+        data, err = parse_llm_json_checked(raw)
+        if err:
+            last_err = f"输出解析失败({err})"
             continue
-        lines.append(
-            {
-                "speaker": clip(item.get("speaker"), 60) or "旁白",
-                "text": text,
-                "action": clip(item.get("action"), 120),
-            }
-        )
-        if len(lines) >= _MAX_LINES:
+        lines = []
+        for item in (data.get("lines") or []):
+            if not isinstance(item, dict):
+                continue
+            text = clip(item.get("text"), 200)
+            if not text:
+                continue
+            lines.append(
+                {
+                    "speaker": clip(item.get("speaker"), 60) or "旁白",
+                    "text": text,
+                    "action": clip(item.get("action"), 120),
+                }
+            )
+            if len(lines) >= _MAX_LINES:
+                break
+        if lines:
+            last_err = ""
             break
+        raw_n = len(data.get("lines") or [])
+        last_err = f"解说词不可用(返回 {raw_n} 条,全部为空或格式不对)"
     if not lines:
-        raise PromoScriptError("解说词结果为空,请重试。")
+        raise PromoScriptError(f"解说词没写成({last_err}),请重试。")
 
     plan.script = {"synopsis": clip(data.get("synopsis"), 300), "lines": lines}
     plan.status = "scripted"

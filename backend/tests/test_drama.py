@@ -278,9 +278,9 @@ def test_drama_full_pipeline(client):
     assert [s["seq"] for s in shots] == [1, 2]
     assert shots[1]["duration_s"] == 10  # 99 → 上限 10
     assert job["result"]["episode"]["status"] == "storyboarded"
-    # 分镜总时长 14s 远短于目标 90s → 如实提示,不装作正常
+    # 分镜总时长 14s 远短于目标 90s → 如实提示(2 格 × 10s 上限铺不满,调平不动)
     assert job["result"]["truncated"] is False
-    assert "短于目标" in job["result"]["notice"]
+    assert "离目标 90 秒差" in job["result"]["notice"]
 
     # ---- 4. 三轨提示词(桩故意漏锚段,验证兜底) ----
     with patch("app.engines.drama.prompt_render.get_adapter_for",
@@ -507,7 +507,7 @@ def test_storyboard_cap_scales_with_duration(client):
     assert len(job["result"]["shots"]) == 30
     assert job["result"]["truncated"] is True
     assert "多给了 6 格" in job["result"]["notice"]
-    assert "短于目标" not in job["result"]["notice"]  # 30×1=30s 已达目标
+    assert "离目标" not in job["result"]["notice"]  # 30×1=30s 已达目标
 
 
 # ---- 阶段 2:声线选型 + 成片包 ----
@@ -707,14 +707,14 @@ def test_trailer_generate_and_export(client):
     assert r.status_code == 200
     assert r.json()["trailer"]["totals"]["shots"] == 4
 
-    # 导出:md 含文案骨架与提示词;srt 时间轴累计(3+2+2+8)
+    # 导出:md 含文案骨架与提示词;srt 时间轴累计(15s vs 目标 30s → 确定性调平为 8+7+7+8)
     r = client.get(f"/api/projects/{pid}/drama/trailer/export?format=md", headers=headers)
     assert r.status_code == 200
     assert "文案骨架" in r.text and "混剪分镜" in r.text
     assert "这场镖,押的是命" in r.text
     r = client.get(f"/api/projects/{pid}/drama/trailer/export?format=srt", headers=headers)
     assert r.status_code == 200
-    assert "1\n00:00:00,000 --> 00:00:03,000\n走镖不看路,看人。" in r.text
+    assert "1\n00:00:00,000 --> 00:00:08,000\n走镖不看路,看人。" in r.text
 
 
 
