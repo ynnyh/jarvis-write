@@ -341,6 +341,11 @@ def spawn_full_chain(project_id: int) -> str:
                     extra_block=fact_block,
                 )
                 session.commit()
+            elif written:
+                # 短篇/样稿已覆盖全部目标章:不要被上面的架构落库倒退成 outlining + outline_stale
+                p.status = "writing"
+                p.outline_stale = False
+                session.commit()
             finish_job(job_id, {"ok": True, "sample_chapters": sample_n})
         except Exception as exc:  # noqa: BLE001 — 任务失败进 job 状态
             session.rollback()
@@ -358,4 +363,6 @@ async def full_chain(project_id: int, db: Session = Depends(get_db)) -> dict:
     project = _get_project_or_404(db, project_id)
     if not project.brief_confirmed:
         raise HTTPException(status_code=409, detail="还没确认理解卡与开书订单")
+    if list_running(f"sample-chain-{project_id}"):
+        raise HTTPException(status_code=409, detail="样稿链还在生成中,请等它完成后再启动全链")
     return {"job_id": spawn_full_chain(project_id)}

@@ -193,6 +193,7 @@ def lock_outline(
 
     手动编辑不受限(作者权威永远最大);锁定只约束「批量操作不碰它」。
     """
+    get_project_or_404(db, project_id)
     outline = (
         db.query(Outline)
         .filter(Outline.project_id == project_id, Outline.chapter_number == chapter_number)

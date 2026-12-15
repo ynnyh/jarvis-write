@@ -348,37 +348,39 @@ export default function ProjectsPage() {
                 <div className="proj-meta">{p.topic || "还没定概念"} · 继续创建 →</div>
               </Link>
             ) : (
-              <Link to={`/project/${p.id}`} className="proj-main">
-                <h2 className="proj-title">{p.title}
-                  <span className="badge">{PROJECT_STATUS_CN[p.status] ?? p.status}</span>
-                  {p.finished && <span className="badge badge-finished">完本</span>}
-                  {p.genre && <span className="badge">{p.genre}</span>}
-                </h2>
-                <div className="proj-meta">
-                  {p.topic || "(未填主题)"}
-                </div>
-                <div className="proj-progress">
-                  <div className="pp-bar">
-                    <div className="pp-fill" style={{
-                      width: `${Math.min(100, Math.round(((p.written_chapters ?? 0) / Math.max(1, p.target_chapters)) * 100))}%`,
-                    }} />
+              <div className="proj-main-wrap">
+                <Link to={`/project/${p.id}`} className="proj-main">
+                  <h2 className="proj-title">{p.title}
+                    <span className="badge">{PROJECT_STATUS_CN[p.status] ?? p.status}</span>
+                    {p.finished && <span className="badge badge-finished">完本</span>}
+                    {p.genre && <span className="badge">{p.genre}</span>}
+                  </h2>
+                  <div className="proj-meta">
+                    {p.topic || "(未填主题)"}
                   </div>
-                  <span className="pp-text">
-                    {p.written_chapters ?? 0}/{p.target_chapters} 章
-                    {(p.total_words ?? 0) > 0 && ` · ${((p.total_words ?? 0) / 10000).toFixed(1)} 万字`}
-                  </span>
-                </div>
+                  <div className="proj-progress">
+                    <div className="pp-bar">
+                      <div className="pp-fill" style={{
+                        width: `${Math.min(100, Math.round(((p.written_chapters ?? 0) / Math.max(1, p.target_chapters)) * 100))}%`,
+                      }} />
+                    </div>
+                    <span className="pp-text">
+                      {p.written_chapters ?? 0}/{p.target_chapters} 章
+                      {(p.total_words ?? 0) > 0 && ` · ${((p.total_words ?? 0) / 10000).toFixed(1)} 万字`}
+                    </span>
+                  </div>
+                </Link>
                 {(() => {
                   const todo = todos.find((t) => t.project_id === p.id);
                   if (!todo?.suggestion) return null;
                   return (
-                    <Link to={`/app#${todo.path ?? ""}`} className="proj-todo"
-                      onClick={(e) => { e.preventDefault(); nav(todo.path ?? `/project/${p.id}`); }}>
+                    <button type="button" className="proj-todo"
+                      onClick={(e) => { e.stopPropagation(); nav(todo.path ?? `/project/${p.id}`); }}>
                       <span className="badge warn">待办</span> {todo.suggestion} →
-                    </Link>
+                    </button>
                   );
                 })()}
-              </Link>
+              </div>
             )}
 
             <div className="proj-actions">

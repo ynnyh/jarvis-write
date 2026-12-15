@@ -33,13 +33,18 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-/* 卡片底部操作行:进入链接居左,重命名/删除小按钮居右,窄屏可换行 */
+/* 卡片底部操作行:进入链接居左且不竖排断字,操作小按钮居右,窄屏可换行 */
 .proj-actions { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin-top: auto; }
-.proj-actions .proj-go { flex: 1; }
+.proj-actions .proj-go { flex: 1 0 auto; white-space: nowrap; }
 .proj-actions button { margin-left: 0; }
 .proj-rename input { font-size: var(--fs-md); }
-.proj-go { align-self: flex-end; color: var(--text-3); font-size: var(--fs-sm); transition: color 0.15s; }
+.proj-go { align-self: center; color: var(--text-3); font-size: var(--fs-sm); white-space: nowrap; transition: color 0.15s; }
 .proj-card:hover .proj-go { color: var(--brand); }
+.proj-main-wrap { display: flex; flex-direction: column; gap: 6px; }
+button.proj-todo {
+  width: 100%; height: auto; min-height: 0; justify-content: flex-start;
+  text-align: left; white-space: normal; font-weight: 400;
+}
 
 /* ---------- 项目工作台:统计条 + 分步导航 ---------- */
 .stat-strip { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; }
@@ -526,7 +531,7 @@ table.tbl tbody tr:hover { background: var(--surface-2); }
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
 }
-.bh-stat b { font-size: var(--fs-lg); color: var(--text-1); }
+.bh-stat b { font-size: var(--fs-lg); color: var(--text); }
 .bh-stat span { font-size: var(--fs-xs); color: var(--text-3); }
 
 /* 逐章条形图:纯 CSS,不引图表库(报告数据稀疏,条形足够看趋势) */

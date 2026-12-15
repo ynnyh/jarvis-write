@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.api.deps import get_project_or_404
 from app.auth import get_current_user
 from app.db.models import (
     Chapter,
@@ -136,6 +137,7 @@ def chapter_dossier(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    get_project_or_404(db, project_id)
     outline = (
         db.query(Outline)
         .filter(Outline.project_id == project_id, Outline.chapter_number == chapter_number)

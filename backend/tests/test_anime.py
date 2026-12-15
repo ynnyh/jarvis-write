@@ -547,9 +547,12 @@ def test_anime_shots_start_end_roundtrip(client):
 def test_anime_film_prompt_legacy_when_pack_disabled(client):
     """镜头卡工艺包停用 → 回退旧分段长文模式(兜底开关)。"""
     headers = _auth(client, "anime_fp_legacy")
+    admin_r = client.post("/api/auth/login", json={"username": "admin", "password": "admin12345"})
+    assert admin_r.status_code == 200, admin_r.text
+    admin_headers = {"Authorization": f"Bearer {admin_r.json()['token']}"}
     packs = client.get("/api/skill-packs", headers=headers).json()
     pack = next(p for p in packs if p["pack_key"] == "anime-shotcard-render")
-    assert client.patch(f"/api/skill-packs/{pack['id']}", headers=headers,
+    assert client.patch(f"/api/skill-packs/{pack['id']}", headers=admin_headers,
                         json={"enabled": False}).status_code == 200
 
     sid, eid, _adapter = _prepared_episode(client, headers)
@@ -565,7 +568,7 @@ def test_anime_film_prompt_legacy_when_pack_disabled(client):
     assert "【第1段|0—15秒】" in doc and "全片结束" in doc
 
     # 恢复启用,全局默认回到镜头卡
-    assert client.patch(f"/api/skill-packs/{pack['id']}", headers=headers,
+    assert client.patch(f"/api/skill-packs/{pack['id']}", headers=admin_headers,
                         json={"enabled": True}).json()["enabled"] is True
 
 

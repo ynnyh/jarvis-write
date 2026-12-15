@@ -83,6 +83,8 @@ interface Props {
 export default function IntentScreen({ pid, mode, avoid = [], onConfirmed, onBack }: Props) {
   const [project, setProject] = useState<Project | null>(null);
   const [card, setCard] = useState<IntentCard | null>(null);
+  // 数组字段的原始文本框草稿:允许输入回车换行与空格,不实时 trim/filter 吃掉换行键
+  const [arrayDrafts, setArrayDrafts] = useState<Partial<Record<ArrayField, string>>>({});
   const [cardBusy, setCardBusy] = useState("");
   const [err, setErr] = useState("");
   // 整卡重出:作者写一句「不是架空,就是真实历史」,重出时作为最高优先级补充
@@ -165,8 +167,9 @@ export default function IntentScreen({ pid, mode, avoid = [], onConfirmed, onBac
   function setTextField(key: TextField, value: string) {
     setCard((c) => (c ? { ...c, [key]: value } : c));
   }
-  function setArrayField(key: ArrayField, items: string[]) {
-    setCard((c) => (c ? { ...c, [key]: items } : c));
+  function setArrayRaw(key: ArrayField, raw: string) {
+    setArrayDrafts((d) => ({ ...d, [key]: raw }));
+    setCard((c) => (c ? { ...c, [key]: textArr(raw) } : c));
   }
   /** 候选 chip 点选:文本字段直接替换,数组字段追加(已在里面则取消,可反悔) */
   function pickCandidate(field: string, text: string) {
@@ -175,7 +178,9 @@ export default function IntentScreen({ pid, mode, avoid = [], onConfirmed, onBac
       setCard((c) => {
         if (!c) return c;
         const cur = c[key] ?? [];
-        return { ...c, [key]: cur.includes(text) ? cur.filter((x) => x !== text) : [...cur, text] };
+        const next = cur.includes(text) ? cur.filter((x) => x !== text) : [...cur, text];
+        setArrayDrafts((d) => ({ ...d, [key]: arrText(next) }));
+        return { ...c, [key]: next };
       });
       return;
     }
@@ -201,12 +206,20 @@ export default function IntentScreen({ pid, mode, avoid = [], onConfirmed, onBac
         .map((p) => `${p.label ?? ""}·${p.title}·${(p.kernel ?? "").slice(0, 40)}`)
         .map((s) => s.replace(/^[·\s]+|[·\s]+$/g, ""))
         .filter(Boolean);
+      // 把作者在理解卡里刚改过的核心约束拼进 feedback,确保「出三套方向」立刻遵循
+      const cardHints: string[] = [];
+      if (card?.world?.trim()) cardHints.push(`世界坐标:${card.world.trim()}`);
+      if (card?.viewpoint?.trim()) cardHints.push(`视角与主角:${card.viewpoint.trim()}`);
+      if (card?.cast?.trim()) cardHints.push(`主要人物:${card.cast.trim()}`);
+      if (card?.must?.length) cardHints.push(`必须保留:${card.must.join("、")}`);
+      if (card?.avoid?.length) cardHints.push(`不要出现:${card.avoid.join("、")}`);
+      const mergedFeedback = [planFeedback.trim(), cardHints.join(";")].filter(Boolean).join("\n");
       const r = await api.bookPlans(pid, {
         mode,
         topic: (project?.topic ?? "").trim(),
         genre: (card?.genre ?? project?.genre ?? "").trim(),
         answers: qAnswers,
-        feedback: planFeedback.trim() || undefined,
+        feedback: mergedFeedback || undefined,
         avoid: avoidPlans,
       }, ac.signal);
       setPlans(r.plans);
@@ -384,9 +397,15 @@ export default function IntentScreen({ pid, mode, avoid = [], onConfirmed, onBac
                     {unc ? "拿不准" : "确定"}
                   </span>
                 </label>
-                <textarea id={`intent-${key}`} rows={2} value={arrText(card[key])}
+                <textarea id={`intent-${key}`} rows={3}
+                  value={arrayDrafts[key] ?? arrText(card[key])}
                   placeholder={FIELD_HINT[key]}
-                  onChange={(e) => setArrayField(key, textArr(e.target.value))} />
+                  onChange={(e) => setArrayRaw(key, e.target.value)}
+                  onBlur={() => setArrayDrafts((d) => {
+                    const copy = { ...d };
+                    delete copy[key];
+                    return copy;
+                  })} />
                 <p className="field-note">{FIELD_HINT[key]}</p>
                 {unc && (
                   <div className="intent-uncertain">

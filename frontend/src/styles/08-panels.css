@@ -168,5 +168,5 @@
 }
 .evo-mem-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; }
 .evo-mem-actions { margin-left: auto; display: inline-flex; gap: 6px; }
-.evo-mem-content { color: var(--text-1); }
+.evo-mem-content { color: var(--text); }
 .evo-mem-evidence { margin-top: 2px; }

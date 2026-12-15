@@ -50,7 +50,15 @@ class PublicShareOut(BaseModel):
 
 
 def _get_owned_project(db: Session, project_id: int, user: User) -> Project:
-    project = db.query(Project).filter(Project.id == project_id, Project.user_id == user.id).first()
+    project = (
+        db.query(Project)
+        .filter(
+            Project.id == project_id,
+            Project.user_id == user.id,
+            Project.deleted_at.is_(None),
+        )
+        .first()
+    )
     if project is None:
         raise HTTPException(status_code=404, detail="项目不存在")
     return project
@@ -171,7 +179,7 @@ async def get_public_share(token: str, db: Session = Depends(get_db)):
     if row is None:
         raise HTTPException(status_code=404, detail="分享不存在或已被撤销")
     project = db.get(Project, row.project_id)
-    if project is None:
+    if project is None or project.deleted_at is not None:
         raise HTTPException(status_code=404, detail="分享不存在或已被撤销")
 
     chapters = _public_chapters(db, row.project_id, row.chapter_number if row.scope == "chapter" else None)

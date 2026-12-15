@@ -64,7 +64,11 @@ export default function CreativeReferenceCard({ scope, targetId, form, disabled 
 
   return <section className="card creative-reference">
     <div className="card-head creative-reference-head">
-      <h3 className="grow">参考方向<span className="muted">先确定整部漫剧的味道,再让 AI 帮你出每集命题</span></h3>
+      <h3 className="grow">参考方向<span className="muted">
+        {scope === "project"
+          ? "可选 · 贴一段你喜欢的文字或描述味道,AI 按你的借鉴重点起稿"
+          : "先确定整部漫剧的味道,再让 AI 帮你出每集命题"}
+      </span></h3>
       {saved.version && <span className="badge mute">方向 v{saved.version}</span>}
     </div>
     {scope === "original" && <p className="hint">参考作品只提取喜剧机制、节奏和人物语言，不会混入小说入口，也不会复制原作剧情。</p>}
@@ -111,7 +115,11 @@ export default function CreativeReferenceCard({ scope, targetId, form, disabled 
         </div>
         <details className="creative-advanced">
           <summary>调整借鉴重点（高级设置）</summary>
-          <p className="hint">不确定时保持默认即可。这里控制 AI 重点吸收哪些创作机制,不会改变系列名和本集命题。</p>
+          <p className="hint">
+            {scope === "project"
+              ? "不确定时保持默认即可。这里控制 AI 重点吸收哪些创作机制,不会改写你的核心设定与故事走向。"
+              : "不确定时保持默认即可。这里控制 AI 重点吸收哪些创作机制,不会改变系列名和本集命题。"}
+          </p>
           <div className="creative-dimensions">
             {(Object.entries(CREATIVE_DIMS) as [CreativeDimension, string][]).map(([key, label]) => <label key={key} className="creative-dimension">
               <input type="checkbox" disabled={locked} checked={goal.selected.includes(key)} onChange={(e) => toggleDimension(key, e.target.checked)} />

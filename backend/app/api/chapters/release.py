@@ -93,26 +93,26 @@ async def gate_release(
             )
             if ch2 is None or ch2.status != "quarantined":
                 raise ValueError("该章不在隔离(quarantined)状态,无需放行")
-            update_stage(job_id, "1/3 标记放行(issues 转 ignored,状态回 pending_review)")
+            # 先补走 quarantined 时跳过的章后链路(抽取/摘要/契约,与生成主流程同一实现);
+            # 全部成功后再把 status 翻回 pending_review 并清理 open issues,
+            # 避免中途任一步 LLM 失败导致「已脱离 quarantined 却缺圣经/摘要」的半同步态。
+            outline = get_outline(session, project_id, chapter_number)
+            stats = await apply_chapter_tail(
+                session, project, ch2, chapter_number, ch2.final_content,
+                outline.title if outline else "",
+                report=lambda s: update_stage(job_id, f"1/2 {s}"),
+            )
+            update_stage(job_id, "2/2 文风备忘与下游摘要重建")
+            await update_style_memo(session, project, chapter_number, ch2.final_content)
+            rebuilt = await rebuild_summaries_after(
+                session, project, chapter_number,
+                progress=lambda s: update_stage(job_id, f"2/2 {s}"),
+            )
             session.query(ChapterIssue).filter(
                 ChapterIssue.chapter_id == ch2.id,
                 ChapterIssue.status == "open",
             ).update({"status": "ignored"}, synchronize_session=False)
             ch2.status = "pending_review"
-            session.commit()
-            # 补走 quarantined 时跳过的章后链路(抽取/摘要/契约,与生成主流程同一实现)
-            outline = get_outline(session, project_id, chapter_number)
-            stats = await apply_chapter_tail(
-                session, project, ch2, chapter_number, ch2.final_content,
-                outline.title if outline else "",
-                report=lambda s: update_stage(job_id, f"2/3 {s}"),
-            )
-            update_stage(job_id, "3/3 文风备忘与下游摘要重建")
-            await update_style_memo(session, project, chapter_number, ch2.final_content)
-            rebuilt = await rebuild_summaries_after(
-                session, project, chapter_number,
-                progress=lambda s: update_stage(job_id, f"3/3 {s}"),
-            )
             session.commit()
             finish_job(job_id, {
                 "chapter_number": chapter_number,

@@ -86,6 +86,7 @@ async def generate_project_blueprint(
         title_directive=resolve_title_directive(req.title_style, req.title_directive),
         word_number=project.target_words_per_chapter,
         directive=req.directive,
+        intent_block=render_intent_block(project),
     )
     outlines = save_blueprint(db, project, chapters)
     db.commit()
@@ -401,19 +402,24 @@ async def extend_blueprint_async(project_id: int, db: Session = Depends(get_db))
     planned_upto = max_outline[0] if max_outline else 0
     if planned_upto == 0:
         raise HTTPException(status_code=400, detail="还没有首卷蓝图,请先「生成蓝图」")
+    # 去重必须先于任何写库变更:防并发连点导致 target_chapters 被重复 +30
+    for jid, _job in list_running(f"blueprint-{project_id}"):
+        if _job["kind"] == f"blueprint-{project_id}":
+            return {"job_id": jid}
     renewed_to: int | None = None
     if planned_upto >= project.target_chapters:
         if not project.open_ended:
             raise HTTPException(status_code=400, detail="全书蓝图已铺满,无需展开")
-        # 开放式连载:铺满当前批次 → 自动续订(体量顺延,旧卷纲按新体量+前情重出)。
-        # 「写到哪续到哪」的正路:不需要用户去设置里手动改章数。
+        # 开放式连载:铺满当前批次 → 自动续订(体量顺延;若有已锁定骨架段则保留锁定段,
+        # 不整块清空,避免违背「锁定段绝不被覆盖」铁律)。
         project.target_chapters += _SERIAL_EXTEND_CHAPTERS
-        project.macro_plan = None
+        if isinstance(project.macro_plan, list):
+            locked_only = [s for s in project.macro_plan if isinstance(s, dict) and s.get("locked")]
+            project.macro_plan = locked_only or None
+        else:
+            project.macro_plan = None
         db.commit()
         renewed_to = project.target_chapters
-    for jid, _job in list_running(f"blueprint-{project_id}"):
-        if _job["kind"] == f"blueprint-{project_id}":
-            return {"job_id": jid}
     # 触发即记:请求体没有用户输入,记触发时的规划状态(含连载自动续订)
     record_gen_inputs(
         kind="blueprint-extend", project_id=project_id,
@@ -460,6 +466,7 @@ async def extend_blueprint_async(project_id: int, db: Session = Depends(get_db))
                 end_chapter=end,
                 previous_tail=prev_tail,
                 word_number=p.target_words_per_chapter,
+                intent_block=render_intent_block(p),
             )
             update_stage(job_id, "落库中")
             outlines = save_blueprint(session, p, chapters)

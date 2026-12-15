@@ -73,7 +73,7 @@ export default function NoviceChecklist({ pid, onGoto }: {
               <span className="muted">{s.desc}</span>
             </span>
             {!s.done && (
-              <button className="btn-sm" onClick={() => { onGoto(s.path); navigate(s.path); }}>去做</button>
+              <button className="btn-sm" onClick={() => { if (onGoto) onGoto(s.path); else navigate(s.path); }}>去做</button>
             )}
           </li>
         ))}

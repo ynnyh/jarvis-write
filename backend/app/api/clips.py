@@ -193,21 +193,39 @@ def _find_shoot_unit(shoot: list | None, index: int) -> dict:
     )
 
 
-def _clean_refs(refs) -> list[dict]:
-    """整卡回传时收敛 ref_images:只留合法形态(kind∈upload/url,src 非空)。"""
+def _is_owned_clip_rel(clip_id: int, rel: str) -> bool:
+    """校验上传参考图路径归属当前短片目录,阻断客户端注入他人路径越权读/删。"""
+    prefix = f"clips/{int(clip_id)}/"
+    if not rel.startswith(prefix):
+        return False
+    try:
+        storage.resolve(rel)
+    except storage.UploadError:
+        return False
+    return True
+
+
+def _clean_refs(refs, clip_id: int) -> list[dict]:
+    """整卡回传时收敛 ref_images:只留合法形态;upload 路径强制校验归属本 clip 目录。"""
     out: list[dict] = []
     for r in refs or []:
         if not isinstance(r, dict):
             continue
         kind = r.get("kind")
         src = str(r.get("src") or "")
-        if kind not in ("upload", "url") or not src:
+        if kind == "upload":
+            if not _is_owned_clip_rel(clip_id, src):
+                continue
+        elif kind == "url":
+            if not src.startswith(("http://", "https://")):
+                continue
+        else:
             continue
         out.append({"kind": kind, "src": src, "note": clip(r.get("note"), 100)})
     return out
 
 
-def _clean_shoot(units) -> list[dict]:
+def _clean_shoot(units, clip_id: int) -> list[dict]:
     """整卡回传时归一化:收敛字段类型与长度,不信任客户端塞过来的任意结构。"""
     cleaned: list[dict] = []
     for u in units or []:
@@ -226,7 +244,7 @@ def _clean_shoot(units) -> list[dict]:
             "subtitle": str(u.get("subtitle") or ""),
             "shot_seqs": list(u.get("shot_seqs") or []),
             "scenes": list(u.get("scenes") or []),
-            "ref_images": _clean_refs(u.get("ref_images")),
+            "ref_images": _clean_refs(u.get("ref_images"), clip_id),
             "done": bool(u.get("done")),
             "result_link": clip(u.get("result_link"), 500),
             "note": clip(u.get("note"), 500),
@@ -599,7 +617,7 @@ async def update_shoot(clip_id: int, body: ShootUpdateIn, db: Session = Depends(
     """整卡更新:勾完成/回填成品链接/写备注/同步外链参考图,前端归并好后整卡回传。"""
     _get_clip(db, clip_id)
     row = _get_shoot_row(db, clip_id)
-    row.shoot = _clean_shoot(body.shoot)
+    row.shoot = _clean_shoot(body.shoot, clip_id)
     db.commit()
     return {"shoot": row.shoot}
 
@@ -669,7 +687,7 @@ async def delete_shoot_reference(
     if not 0 <= img_index < len(refs):
         raise HTTPException(status_code=404, detail="这张参考图不存在。")
     gone = refs.pop(img_index)
-    if gone["kind"] == "upload":
+    if gone["kind"] == "upload" and _is_owned_clip_rel(clip_id, str(gone.get("src") or "")):
         storage.delete(gone["src"])
     flag_modified(row, "shoot")
     db.commit()
@@ -687,7 +705,9 @@ async def read_shoot_reference(
     refs = unit["ref_images"]
     if not 0 <= img_index < len(refs) or refs[img_index]["kind"] != "upload":
         raise HTTPException(status_code=404, detail="这张参考图不存在。")
-    rel = refs[img_index]["src"]
+    rel = str(refs[img_index].get("src") or "")
+    if not _is_owned_clip_rel(clip_id, rel):
+        raise HTTPException(status_code=404, detail="这张参考图不存在。")
     try:
         path = storage.resolve(rel)
     except storage.UploadError as e:

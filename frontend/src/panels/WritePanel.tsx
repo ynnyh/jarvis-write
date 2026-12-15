@@ -15,6 +15,7 @@ import { lazy, Suspense, useState } from "react";
 import { Outline, api, GenerateChapterResponse } from "../api";
 import { qk } from "../hooks/queries";
 import { toast } from "../ui/Toaster";
+import { confirmDialog } from "../ui/ConfirmDialog";
 import Banner from "../ui/Banner";
 import Reader from "../components/Reader";
 import GenResultCard from "./chapters/GenResultCard";
@@ -105,15 +106,43 @@ export default function WritePanel({ pid, outlines }: Props) {
     setGenResult((cur) => (cur && cur.chapter_number !== r.chapter_number ? cur : r));
   };
 
+  // 切到自由改稿/双轨模式前校验段落手改脏标记,并清空已选段落(避免右栏残留幽灵选区提示)
+  async function enterEditorMode(next: "free" | "dual") {
+    if (proseDirtyRef.current) {
+      const ok = await confirmDialog({
+        title: "当前段落修改还没保存",
+        body: "切换编辑模式会丢掉尚未保存的段落改动。",
+        confirmText: "丢弃并切换",
+        danger: true,
+      });
+      if (!ok) return;
+      proseDirtyRef.current = false;
+    }
+    setSelectedPara(null);
+    setEditorMode(next);
+  }
+
   // 动作卡(act= 进 URL,可刷新/分享):桌面在中栏内联,移动端换全屏 sheet 容器(组件同一份)
   const actCards = (
     <>
       {act === "proofread" && current && chapterNum !== null && (
-        <ProofreadCard pid={pid} chapterNum={chapterNum} />
+        <ProofreadCard
+          pid={pid}
+          chapterNum={chapterNum}
+          onClose={!isMobile ? () => setAct(null) : undefined}
+          onApplied={() => {
+            void reload();
+            qc.invalidateQueries({ queryKey: qk.chapter(pid, chapterNum) });
+          }}
+        />
       )}
       {act === "review" && current && chapterNum !== null && (
-        <ReviewCard pid={pid} chapterNum={chapterNum}
-          onRevise={(text) => openDock({ text, mode: "revise" })} />
+        <ReviewCard
+          pid={pid}
+          chapterNum={chapterNum}
+          onClose={!isMobile ? () => setAct(null) : undefined}
+          onRevise={(text) => openDock({ text, mode: "revise" })}
+        />
       )}
     </>
   );
@@ -186,7 +215,15 @@ export default function WritePanel({ pid, outlines }: Props) {
       <div className="write-main" onTouchStart={onMainTouchStart} onTouchEnd={onMainTouchEnd}>
         <NoviceChecklist pid={pid} onGoto={(path) => nav(path)} />
         <WriteGuide />
-        {chapterNum !== null && <ChapterDossier pid={pid} chapterNumber={chapterNum} yieldTo={genResult} onGenerate={(n) => { void generate(n); }} />}
+        {chapterNum !== null && (
+          <ChapterDossier
+            key={chapterNum}
+            pid={pid}
+            chapterNumber={chapterNum}
+            yieldTo={genResult || versionsFor !== null || polishCompare || reviseResult || act}
+            onGenerate={(n) => { void generate(n); }}
+          />
+        )}
         {versionsFor !== null && versions !== null && (
           <div ref={versionRef}>
             <VersionCompare
@@ -239,12 +276,12 @@ export default function WritePanel({ pid, outlines }: Props) {
           </div>
         ) : actCards}
 
-        {/* AI 栏③整章优化的对照结果(原文/润色稿,可微调后应用) */}
-        {polishCompare && current && (
+        {/* AI 栏③整章优化的对照结果(原文/润色稿,可微调后应用;校验章号防串章覆写) */}
+        {polishCompare && current && polishCompare.chapterNumber === current.chapter_number && (
           <div ref={polishRef}>
             <PolishCompareCard
               pid={pid}
-              chapterNum={current.chapter_number}
+              chapterNum={polishCompare.chapterNumber}
               original={polishCompare.original}
               result={polishCompare.result}
               onApplied={() => setPolishCompare(null)}
@@ -255,12 +292,13 @@ export default function WritePanel({ pid, outlines }: Props) {
 
         {/* AI 栏②按批注改的验收卡(逐条 diff,接受/拒绝走 paraEdit 快照守卫写回):
             与全书批修同语义——接受才销账对应标记,拒绝保留可重跑 */}
-        {reviseResult && current && (
+        {reviseResult && current && reviseResult.chapterNumber === current.chapter_number && (
           <div ref={reviseRef}>
             <AnnotatedReviseCard
+              key={`${current.chapter_number}-${reviseResult.pairs.length}`}
               pid={pid}
               chapter={current}
-              pairs={reviseResult}
+              pairs={reviseResult.pairs}
               onSaved={(updated) => { setCurrent(updated); void reload(); }}
               onPairAccepted={(i) => {
                 const markId = reviseMarkIds[i];
@@ -345,11 +383,11 @@ export default function WritePanel({ pid, outlines }: Props) {
                       <button className="btn-sm" disabled={genBlocked}
                         title={genBlocked ? genHint
                           : "左定稿参照、右栏写新稿,逐段差异实时统计"}
-                        onClick={() => setEditorMode("dual")}>⇔ 双轨对照</button>
+                        onClick={() => { void enterEditorMode("dual"); }}>⇔ 双轨对照</button>
                       <button className="btn-sm" disabled={genBlocked}
                         title={genBlocked ? genHint
                           : "整章手写/大改的编辑器(搜索/撤销/字数);平时点段落改就够了"}
-                        onClick={() => setEditorMode("free")}>✍️ 自由改稿</button>
+                        onClick={() => { void enterEditorMode("free"); }}>✍️ 自由改稿</button>
                     </>
                   )}
                 </div>
@@ -496,15 +534,15 @@ export default function WritePanel({ pid, outlines }: Props) {
             if (isMobile) setDockCollapsed(true);
             void generate(chapterNum, revision);
           }}
-          onPolishResult={(original, result) => {
+          onPolishResult={(originChapter, original, result) => {
             if (isMobile) setDockCollapsed(true); // 同上:让出正文区顶部的对照卡
-            setPolishCompare({ original, result });
+            setPolishCompare({ chapterNumber: originChapter, original, result });
           }}
           marks={marks}
           onRemoveAnnotation={removeMarkAt}
-          onReviseResult={(pairs, markIds) => {
+          onReviseResult={(originChapter, pairs, markIds) => {
             if (isMobile) setDockCollapsed(true); // 让出正文区顶部的验收卡
-            setReviseResult(pairs);
+            setReviseResult({ chapterNumber: originChapter, pairs });
             setReviseMarkIds(markIds); // 接受才销账(与全书批修同语义);拒绝保留可重跑
           }}
           onMarksReviseResult={(result) => {

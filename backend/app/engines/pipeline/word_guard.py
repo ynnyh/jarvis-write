@@ -20,13 +20,17 @@ from sqlalchemy.orm import Session
 
 from app.db.models import (
     Chapter,
+    ChapterMark,
+    ChapterOrder,
     ChapterSummary,
     Fact,
     Foreshadowing,
     KnowledgeState,
     Outline,
+    PremiseLedger,
     Project,
     Relationship,
+    Scene,
 )
 from app.engines.common import stats_degraded
 from app.engines.consistency.extractor import extract_and_apply
@@ -56,6 +60,8 @@ async def word_count_guard(
     final_text: str,
     style_block: str,
     report=None,
+    *,
+    allow_split: bool = True,
 ) -> GuardResult:
     """字数守卫入口。在 finalize 之后、落库之前调用。
 
@@ -90,8 +96,11 @@ async def word_count_guard(
         return GuardResult(action="none", final_text=final_text)
 
     # 严重超标:拆章
-    if not project.auto_split_enabled:
-        logger.info("第 %d 章严重超标但未启用自动拆章,保留原文", chapter_number)
+    if not project.auto_split_enabled or not allow_split:
+        logger.info(
+            "第 %d 章严重超标但跳过拆章(auto_split=%s, allow_split=%s),保留原文",
+            chapter_number, project.auto_split_enabled, allow_split,
+        )
         return GuardResult(action="none", final_text=final_text)
 
     if report:
@@ -174,7 +183,8 @@ async def _split_chapter(
     new_chapter_number = chapter_number + 1
     _shift_tables_after(db, project.id, chapter_number)
 
-    # 5. 更新当前章 outline 为 part_a 的元信息
+    # 5. 更新当前章 outline 为 part_a 的元信息(先备份原伏笔文本,避免覆写后丢给新章)
+    orig_foreshadowing = outline.foreshadowing or ""
     outline.title = split_info.get("chapter_a_title", outline.title)
     outline.summary = split_info.get("chapter_a_summary", outline.summary)
     # 伏笔操作归属
@@ -189,7 +199,7 @@ async def _split_chapter(
         chapter_role="承接",
         chapter_purpose="承接上章,推进剧情",
         suspense_level=outline.suspense_level,
-        foreshadowing=outline.foreshadowing if split_info.get("foreshadowing_goes_to") == "b" else "无",
+        foreshadowing=orig_foreshadowing if split_info.get("foreshadowing_goes_to") == "b" else "无",
         summary=split_info.get("chapter_b_summary", ""),
         characters_involved=outline.characters_involved,
         key_items=outline.key_items,
@@ -233,6 +243,11 @@ async def _split_chapter(
             chapter_number=chapter_number,
         )
         db.add(cur_chapter)
+    elif cur_chapter.final_content:
+        # 重写触发拆章:覆盖前先把原正文留一版快照,避免旧稿永久丢失
+        from app.chapter_versions import snapshot_chapter
+
+        snapshot_chapter(db, cur_chapter, source="generated")
     cur_chapter.outline_id = outline.id
     cur_chapter.draft_content = part_a
     cur_chapter.final_content = part_a
@@ -386,6 +401,67 @@ def _shift_tables_after(db: Session, project_id: int, after_number: int) -> None
         .all()
     ):
         ks.known_from_chapter += 1
+
+    # --- chapter_orders / premise_ledger / chapter_marks / scenes ---
+    # 均按章号倒序更新,避免 (project_id, chapter_number) 唯一约束中间态撞车。
+    for row in (
+        db.query(ChapterOrder)
+        .filter(ChapterOrder.project_id == project_id, ChapterOrder.chapter_number > after_number)
+        .order_by(ChapterOrder.chapter_number.desc())
+        .all()
+    ):
+        row.chapter_number += 1
+
+    for row in (
+        db.query(PremiseLedger)
+        .filter(PremiseLedger.project_id == project_id, PremiseLedger.chapter_number > after_number)
+        .order_by(PremiseLedger.chapter_number.desc())
+        .all()
+    ):
+        row.chapter_number += 1
+
+    for row in (
+        db.query(ChapterMark)
+        .filter(ChapterMark.project_id == project_id, ChapterMark.chapter_number > after_number)
+        .order_by(ChapterMark.chapter_number.desc())
+        .all()
+    ):
+        row.chapter_number += 1
+
+    for row in (
+        db.query(Scene)
+        .filter(Scene.project_id == project_id, Scene.chapter_number > after_number)
+        .order_by(Scene.chapter_number.desc())
+        .all()
+    ):
+        row.chapter_number += 1
+
+    # --- project.macro_plan 骨架段区间与 canon.deadline 顺移 ---
+    proj = db.get(Project, project_id)
+    if proj is not None:
+        if isinstance(proj.macro_plan, list) and proj.macro_plan:
+            shifted_plan = []
+            for seg in proj.macro_plan:
+                if isinstance(seg, dict):
+                    s_copy = dict(seg)
+                    st = s_copy.get("start")
+                    en = s_copy.get("end")
+                    if isinstance(st, int) and st > after_number:
+                        s_copy["start"] = st + 1
+                    if isinstance(en, int) and en >= after_number:
+                        s_copy["end"] = en + 1
+                    shifted_plan.append(s_copy)
+                else:
+                    shifted_plan.append(seg)
+            proj.macro_plan = shifted_plan
+        if isinstance(proj.canon, dict):
+            dl = proj.canon.get("deadline")
+            if isinstance(dl, dict) and isinstance(dl.get("anchor_chapter"), int) and dl["anchor_chapter"] > after_number:
+                canon_copy = dict(proj.canon)
+                dl_copy = dict(dl)
+                dl_copy["anchor_chapter"] = dl_copy["anchor_chapter"] + 1
+                canon_copy["deadline"] = dl_copy
+                proj.canon = canon_copy
 
     db.flush()
     logger.info("编号顺移完成:chapter_number > %d 全部 +1", after_number)

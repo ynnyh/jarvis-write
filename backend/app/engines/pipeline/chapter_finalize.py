@@ -97,9 +97,14 @@ async def finalize_and_persist(
 
     final = text
 
+    # 门禁判定提前算出:有硬矛盾/降级的隔离章不许触发自动拆章(拆章会绕过隔离把两半直接写进圣经)
+    blockers = blockers_of(gate_issues)
+    _gate_blocked = bool(blockers) or is_degraded(gate_issues) or review_degraded
+
     # ---- 字数守卫:超标压缩/拆章(只对审校后的最终定稿跑一次) ----
     guard_result = await word_count_guard(
-        db, project, chapter_number, outline, final, style_block, report=_report
+        db, project, chapter_number, outline, final, style_block,
+        report=_report, allow_split=not _gate_blocked,
     )
     final = guard_result.final_text
 
@@ -188,10 +193,7 @@ async def finalize_and_persist(
     # 门禁判定(docs/08 §5.4.3):回炉封顶仍有 blocker → 落库但隔离(quarantined),
     # 不做章后抽取(矛盾不进圣经)、不更新滚动摘要、不提契约;
     # 无 blocker → pending_review(docs/08 §5.5 审核状态机,人工 approve 后 approved)。
-    blockers = blockers_of(gate_issues)
-    # 降级与「有硬矛盾」同等处理:都隔离、都不进圣经。差别只在给用户的说法
-    # (未校验 vs 有矛盾)——行为必须一致,未校验的正文照样会污染真相库。
-    _gate_blocked = bool(blockers) or is_degraded(gate_issues) or review_degraded
+    # _gate_blocked 已在字数守卫前算好,此处直接复用。
     chapter.status = "quarantined" if _gate_blocked else "pending_review"
     # 审校快照落库:编辑部打开时回显本次主审结果,免去用户再点一次「请主编审读」
     store_review_snapshot(chapter, review_result, "generation", reviewed_text)

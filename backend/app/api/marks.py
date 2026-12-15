@@ -81,6 +81,7 @@ async def list_marks(project_id: int, db: Session = Depends(get_db)):
 @router.post("/marks", response_model=MarkOut)
 async def create_mark(project_id: int, req: MarkCreateRequest, db: Session = Depends(get_db)):
     """记一条标记;同章同段同快照已存在 → 只更新意见(幂等,不堆重复行)。"""
+    get_project_or_404(db, project_id)
     _load_chapter(db, project_id, req.chapter_number)
     existing = (
         db.query(ChapterMark)

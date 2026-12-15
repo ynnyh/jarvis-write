@@ -272,7 +272,7 @@ select {
 }
 
 /* ---------- 卡片 / 版面 ---------- */
-.wrap { max-width: 1080px; margin: 0 auto; padding: var(--sp-6) var(--sp-5) 80px; }
+.wrap { max-width: min(1240px, 100%); margin: 0 auto; padding: var(--sp-6) var(--sp-5) 80px; box-sizing: border-box; }
 
 .card {
   background: var(--surface);

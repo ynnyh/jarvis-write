@@ -10,9 +10,14 @@ const ISSUE_TYPE: Record<string, string> = {
   typo: "错字", grammar: "语病", punct: "标点", dup: "重复",
 };
 
-interface Props { pid: number; chapterNum: number; }
+interface Props {
+  pid: number;
+  chapterNum: number;
+  onClose?: () => void;
+  onApplied?: () => void;
+}
 
-export default function ProofreadCard({ pid, chapterNum }: Props) {
+export default function ProofreadCard({ pid, chapterNum, onClose, onApplied }: Props) {
   const { run: runJob } = useJob();
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
@@ -64,6 +69,7 @@ export default function ProofreadCard({ pid, chapterNum }: Props) {
       toast.ok(`已修复 ${r.applied.length} 处`,
         r.failed.length ? `${r.failed.length} 处未找到原文(可能已改动)` : undefined);
       setIssues(null); setPicked(new Set());
+      onApplied?.();
       api.reExtractAsync(pid, chapterNum).catch(() => undefined);
     } catch (e) { setErr(errMsg(e)); } finally { setBusy(""); }
   }
@@ -75,6 +81,7 @@ export default function ProofreadCard({ pid, chapterNum }: Props) {
         <button className="primary" disabled={!!busy} onClick={runProofread}>
           {busy && <span className="spin" />}开始校对
         </button>
+        {onClose && <button type="button" className="btn-sm" onClick={onClose}>关闭</button>}
       </div>
       <div className="card-desc mt-1">错别字/语病/标点/重复用词,逐条勾选后一键修复。</div>
       {busy && <div className="muted mt-2">{busy}</div>}

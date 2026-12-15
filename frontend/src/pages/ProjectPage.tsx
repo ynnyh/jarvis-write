@@ -246,13 +246,25 @@ export default function ProjectPage() {
     }
   })();
 
+  // 记住最近一次在写作区打开的章号:跨去全书/开书/设置后再切回 write 时自动还原,不再丢当前章
+  const lastChKey = `jw-last-ch-${pid}`;
+  const urlCh = searchParams.get("ch");
+  useEffect(() => {
+    if (urlCh) {
+      try { sessionStorage.setItem(lastChKey, urlCh); } catch { /* 隐私模式忽略 */ }
+    }
+  }, [lastChKey, urlCh]);
+
   // 区切换:保留 ch(「当前章」跨区不丢),其余子参数(step/tab/act/ctx)归属各区,不带过去
   const gotoZone = useCallback(
     (z: Zone) => {
-      const ch = searchParams.get("ch");
+      let ch = searchParams.get("ch");
+      if (!ch && z === "write") {
+        try { ch = sessionStorage.getItem(lastChKey); } catch { ch = null; }
+      }
       nav(`/project/${pid}/${z}${ch && z === "write" ? `?ch=${ch}` : ""}`);
     },
-    [nav, pid, searchParams],
+    [nav, pid, searchParams, lastChKey],
   );
 
   // ---- 桌面端(D 阶段):命令面板 + 快捷键 + 全局动作 dispatch + Tauri 菜单事件口 ----
@@ -493,7 +505,7 @@ export default function ProjectPage() {
                   <button className="primary read-book-btn" onClick={() => setReadingBook(true)}>
                     阅读全书
                   </button>
-                  <button className="read-book-btn" onClick={() => nav('/scripts')} title="把定稿章改编成剧本">
+                  <button className="read-book-btn" onClick={() => nav(`/scripts?project=${pid}`)} title="把定稿章改编成剧本">
                     改编成剧本
                   </button>
                   <button className="read-book-btn" onClick={() => setShareOpen(true)}>
@@ -569,8 +581,8 @@ export default function ProjectPage() {
             {zone === "book" && (
               <>
                 {(bookTab === "overview" || bookTab === "characters" || bookTab === "graph"
-                  || bookTab === "bible" || bookTab === "plotmap" || bookTab === "foreshadow"
-                  || bookTab === "motifs" || bookTab === "health") && (
+                  || bookTab === "bible" || bookTab === "timeline" || bookTab === "plotmap"
+                  || bookTab === "foreshadow" || bookTab === "motifs" || bookTab === "health") && (
                   outlines.length
                     ? <BoardPanel pid={pid} outlines={outlines} tab={bookTab}
                         onGotoChapter={(n) => {

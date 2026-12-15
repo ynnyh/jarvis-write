@@ -169,7 +169,7 @@
   margin-top: var(--sp-2);
   font-size: var(--fs-sm);
   font-weight: 400;
-  color: var(--ink-2, inherit);
+  color: var(--text-2);
   text-align: center;
 }
 
@@ -218,8 +218,8 @@
   .plans-wall { grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); }
 }
 .plan-card {
-  border: 1px solid var(--border); border-radius: 10px; padding: 12px;
-  background: var(--surface-1); text-align: left; display: flex; flex-direction: column; gap: 8px;
+  border: 1px solid var(--line); border-radius: 10px; padding: 12px;
+  background: var(--surface); text-align: left; display: flex; flex-direction: column; gap: 8px;
 }
 .plan-card.on { border-color: var(--brand); box-shadow: var(--shadow-md); background: var(--brand-weak); }
 .plan-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

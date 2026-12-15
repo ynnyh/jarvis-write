@@ -52,7 +52,7 @@ export default function ChapterDossier({ pid, chapterNumber, yieldTo, onGenerate
   }
 
   return (
-    <div className="dossier" data-testid="chapter-dossier">
+    <div className="ch-dossier" data-testid="chapter-dossier">
       <div className="dossier-head">
         <b>🎯 本章作战图</b>
         <span className="grow" />
@@ -164,7 +164,7 @@ export default function ChapterDossier({ pid, chapterNumber, yieldTo, onGenerate
           </div>
 
           {/* 本章订单(docs/20 订单制):写前确认单,确认后按单生成;未确认按蓝图行 */}
-          <ChapterOrderCard pid={pid} n={chapterNumber} onGenerate={onGenerate} />
+          <ChapterOrderCard key={chapterNumber} pid={pid} n={chapterNumber} onGenerate={onGenerate} />
         </>
       )}
     </div>

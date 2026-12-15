@@ -13,11 +13,12 @@ const SCORE_LABEL: Record<string, string> = {
 interface Props {
   pid: number;
   chapterNum: number;
+  onClose?: () => void;
   // 把建议打包成重写指令文本,交给 write 区的 AI 窄栏(预填意见文本)
   onRevise: (text: string) => void;
 }
 
-export default function ReviewCard({ pid, chapterNum, onRevise }: Props) {
+export default function ReviewCard({ pid, chapterNum, onClose, onRevise }: Props) {
   const { run: runJob } = useJob();
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
@@ -60,6 +61,7 @@ export default function ReviewCard({ pid, chapterNum, onRevise }: Props) {
         <button className="primary" disabled={!!busy} onClick={runReview}>
           {busy && <span className="spin" />}请主编审读
         </button>
+        {onClose && <button type="button" className="btn-sm" onClick={onClose}>关闭</button>}
       </div>
       <div className="card-desc mt-1">情节/文笔/节奏/人物四维打分 + 修改建议。</div>
       {busy && <div className="muted mt-2">{busy}(可切到别处,进度看右上角任务)</div>}

@@ -20,9 +20,10 @@ const LEVEL_LABEL: Record<number, string> = {
 };
 
 // 张力档 → 条形高度百分比(1 档也给一点高度,不然看起来像缺数据)
-const BAR_H: Record<number, number> = { 1: 20, 2: 36, 3: 52, 4: 76, 5: 100 };
+const BAR_H: Record<number, number> = { 1: 20, 2: 36, 3: 54, 4: 76, 5: 100 };
+// 贴合「灰宣旧金」五阶语义色板(暗色主题自动同步)
 const BAR_COLOR: Record<number, string> = {
-  1: "#888780", 2: "#7F77DD", 3: "#534AB7", 4: "#BA7517", 5: "#A32D2D",
+  1: "var(--text-3)", 2: "var(--brand-line)", 3: "var(--brand)", 4: "var(--gold)", 5: "var(--err)",
 };
 
 export default function TensionCurvePanel({ pid }: Props) {
@@ -69,21 +70,21 @@ export default function TensionCurvePanel({ pid }: Props) {
       </div>
 
       {report.flat && (
-        <div className="hint mb-1" style={{ color: "var(--color-text-warning, #BA7517)" }}>
+        <div className="hint mb-1" style={{ color: "var(--warn)" }}>
           节奏偏平(极差仅 {report.span} 档):全书缺少明显的高低落差,建议重新生成卷纲
           或调整各章定位/悬念密度,让高潮章真正高起来。
         </div>
       )}
 
-      <div style={{ display: "flex", alignItems: "flex-end", gap: 2, height: 96,
+      <div style={{ display: "flex", alignItems: "flex-end", gap: 3, height: 104,
         padding: "8px 4px 0", overflowX: "auto" }}>
         {tension.map((v, i) => (
-          <div key={i} style={{ flex: "0 0 14px", display: "flex",
-            flexDirection: "column", alignItems: "center", gap: 2 }}
+          <div key={i} style={{ flex: "0 0 14px", height: "100%", display: "flex",
+            flexDirection: "column", justifyContent: "flex-end", alignItems: "center", gap: 3 }}
             title={`第${i + 1}章 · ${LEVEL_LABEL[v] ?? v}(${v}/5)${roles[i] ? " · " + roles[i] : ""}`}>
-            <div style={{ width: 10, height: `${BAR_H[v] ?? 30}%`,
-              background: BAR_COLOR[v] ?? "#534AB7", borderRadius: 2 }} />
-            <span style={{ fontSize: 9, color: "var(--color-text-tertiary, #888780)" }}>
+            <div style={{ width: 10, height: `${Math.round(((BAR_H[v] ?? 30) / 100) * 76)}px`,
+              background: BAR_COLOR[v] ?? "var(--brand)", borderRadius: 2 }} />
+            <span style={{ fontSize: 9, color: "var(--text-3)", lineHeight: 1 }}>
               {i + 1}
             </span>
           </div>

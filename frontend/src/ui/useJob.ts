@@ -8,7 +8,15 @@ import { useTaskCenter } from "./TaskCenter";
 export function useJob() {
   const { track, refresh } = useTaskCenter();
   const abortRef = useRef<AbortController | null>(null);
-  useEffect(() => () => abortRef.current?.abort(), []);
+  const activeCtrls = useRef<Set<AbortController>>(new Set());
+
+  const abortAll = useCallback(() => {
+    for (const c of activeCtrls.current) c.abort();
+    activeCtrls.current.clear();
+    abortRef.current = null;
+  }, []);
+
+  useEffect(() => () => abortAll(), [abortAll]);
 
   /** start: 调 -async 接口拿 job_id;返回任务结果,本地等待被中止时返回 null */
   const run = useCallback(
@@ -18,20 +26,24 @@ export function useJob() {
     ): Promise<T | null> => {
       const ctrl = new AbortController();
       abortRef.current = ctrl;
-      const { job_id } = await start();
-      track({ job_id, kind: opts?.kind ?? "job" });
+      activeCtrls.current.add(ctrl);
       try {
+        const { job_id } = await start();
+        if (ctrl.signal.aborted) return null;
+        track({ job_id, kind: opts?.kind ?? "job" });
         const result = await pollJob<T>(job_id, {
           signal: ctrl.signal,
           onStage: opts?.onStage,
         });
         return ctrl.signal.aborted ? null : result;
       } finally {
+        activeCtrls.current.delete(ctrl);
+        if (abortRef.current === ctrl) abortRef.current = null;
         refresh();
       }
     },
     [track, refresh],
   );
 
-  return { run, abortRef };
+  return { run, abortRef, abortAll };
 }

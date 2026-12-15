@@ -577,9 +577,8 @@
   .wiz-step .wiz-thumb { display: none; }
 }
 
-/* 全局防横滚:根容器约束 + 易超宽元素收敛 */
+/* 全局防横滚:根容器约束 + 易超宽元素收敛(不覆盖 02-base.css 的 .wrap max-width) */
 html, body { max-width: 100%; overflow-x: hidden; }
-.wrap { max-width: 100%; box-sizing: border-box; }
 .onboard-main, .flow-main, .card { min-width: 0; max-width: 100%; box-sizing: border-box; }
 .title-chips, .genre-cards, .entry-cards, .scale-cards { max-width: 100%; }
 .next-bar { flex-wrap: wrap; }

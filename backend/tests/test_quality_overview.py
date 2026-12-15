@@ -55,6 +55,7 @@ def env():
         yield c, db
     app.dependency_overrides.pop(get_db, None)
     app.dependency_overrides.pop(get_current_admin, None)
+    app.dependency_overrides.pop(get_current_user, None)
     db.close()
 
 
@@ -71,8 +72,8 @@ def _snapshot(passed=True, rounds=1, triggers=("gate",), hints=None):
     }, ensure_ascii=False)
 
 
-def _mk_chapter(db, snapshot="", words=3000, number=1):
-    project = Project(title=f"测试书{uuid.uuid4().hex[:6]}", target_chapters=10)
+def _mk_chapter(db, snapshot="", words=3000, number=1, user_id=None):
+    project = Project(title=f"测试书{uuid.uuid4().hex[:6]}", target_chapters=10, user_id=user_id)
     db.add(project)
     db.flush()
     # Chapter 没有 title 列(标题在 outline 上),只落数值与快照
@@ -222,17 +223,25 @@ def _mk_user(db) -> User:
 
 
 def test_feedback_upsert_get_and_validation(env):
+    from app.auth import current_user_id
     client, db = env
-    ch = _mk_chapter(db)
+    user = _mk_user(db)
+    ch = _mk_chapter(db, user_id=user.id)
     db.commit()
     base = f"/api/projects/{ch.project_id}/chapters/{ch.chapter_number}"
-    user = _mk_user(db)
-    _as_user(client, user)
+
+    def _use(u):
+        async def _dep():
+            current_user_id.set(u.id)
+            return u
+        app.dependency_overrides[get_current_user] = _dep
+
+    _use(user)
     # 未登录(清掉 user override)→ 401
     app.dependency_overrides.pop(get_current_user, None)
     assert client.post(f"{base}/feedback", json={"rating": "good"}).status_code == 401
 
-    _as_user(client, user)
+    _use(user)
 
     # 差评零分类零备注 → 422(必须给一个归因线索)
     r = client.post(f"{base}/feedback", json={"rating": "bad", "categories": [], "comment": ""})
@@ -260,28 +269,32 @@ def test_feedback_upsert_get_and_validation(env):
     r = client.get(f"{base}/feedback")
     assert r.status_code == 200 and r.json()["rating"] == "bad"
 
-    # 一人一条:另一用户独立计数
+    # 跨用户隔离:非归属用户不可对他人项目提交反馈 → 404
     user2 = _mk_user(db)
-    _as_user(client, user2)
+    _use(user2)
     r = client.post(f"{base}/feedback", json={"rating": "good"})
-    assert r.status_code == 200
-    assert db.query(ChapterFeedback).filter(ChapterFeedback.chapter_id == ch.id).count() == 2
+    assert r.status_code == 404
+    assert db.query(ChapterFeedback).filter(ChapterFeedback.chapter_id == ch.id).count() == 1
 
     app.dependency_overrides.pop(get_current_user, None)
 
 
 def test_feedback_cross_attribution(env):
     """差评章的降级隔离率 vs 全体基线:归因半环的最小验证。"""
+    from app.auth import current_user_id
     client, db = env
+    user = _mk_user(db)
     # 章 A:快照带 gate_degraded,差评
     a = _mk_chapter(db, snapshot=_snapshot(passed=False, rounds=1,
-                                           triggers=("gate_degraded",)))
+                                           triggers=("gate_degraded",)), user_id=user.id)
     # 章 B:干净通过,无人反馈
-    _mk_chapter(db, snapshot=_snapshot(passed=True, rounds=0, triggers=()), number=2)
+    _mk_chapter(db, snapshot=_snapshot(passed=True, rounds=0, triggers=()), number=2, user_id=user.id)
     db.commit()
 
-    user = _mk_user(db)
-    _as_user(client, user)
+    async def _dep():
+        current_user_id.set(user.id)
+        return user
+    app.dependency_overrides[get_current_user] = _dep
     base = f"/api/projects/{a.project_id}/chapters/{a.chapter_number}"
     r = client.post(f"{base}/feedback",
                     json={"rating": "bad", "categories": ["fact_error"]})
@@ -293,6 +306,7 @@ def test_feedback_cross_attribution(env):
     assert fb["by_category"] == {"fact_error": 1}
     # 差评章(1 章,带降级)降级率 1.0;全体有快照基线 1/2 = 0.5
     assert fb["cross"]["bad_chapters"]["count"] == 1
+    app.dependency_overrides.pop(get_current_user, None)
     assert fb["cross"]["bad_chapters"]["degraded_ratio"] == 1.0
     assert fb["cross"]["baseline"]["degraded_ratio"] == 0.5
     app.dependency_overrides.pop(get_current_user, None)

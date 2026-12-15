@@ -246,12 +246,6 @@ async def create_sequel(
         db.add(ChapterSummary(project_id=project.id, chapter_number=0, rolling_summary=digest_text))
     need_style = len((src.style_memo or "").strip()) < _STYLE_MEMO_MIN_CHARS
     need_arch = src_arch is None  # 导入书来源:无架构可继承,分析任务顺手起草
-    if not digest_text or need_style or need_arch:
-        analyze_job_id = _spawn_analyze_job(
-            project.id, src.id,
-            need_digest=not digest_text, need_style=need_style, need_arch=need_arch,
-        )
-
     record_gen_inputs(
         kind="sequel-create", project_id=project.id,
         payload={
@@ -260,7 +254,14 @@ async def create_sequel(
         },
         db=db,
     )
+    # 必须先 commit 让新项目对独立 SessionLocal 可见,再拉起后台分析任务,
+    # 避免 SQLite 读不到未提交行或触发 database is locked。
     db.commit()
+    if not digest_text or need_style or need_arch:
+        analyze_job_id = _spawn_analyze_job(
+            project.id, src.id,
+            need_digest=not digest_text, need_style=need_style, need_arch=need_arch,
+        )
     return SequelOut(project_id=project.id, analyze_job_id=analyze_job_id)
 
 

@@ -34,6 +34,12 @@ def _headers(client: TestClient) -> dict:
     return _auth(client, f"skill_u_{int(time.time() * 1000) % 10 ** 9}")
 
 
+def _admin_headers(client: TestClient) -> dict:
+    r = client.post("/api/auth/login", json={"username": "admin", "password": "admin12345"})
+    assert r.status_code == 200, r.text
+    return {"Authorization": f"Bearer {r.json()['token']}"}
+
+
 def test_skill_packs_seed_and_list(client):
     headers = _headers(client)
     packs = client.get("/api/skill-packs", headers=headers).json()
@@ -92,11 +98,20 @@ def test_every_builtin_pack_scope_is_known():
 
 
 def test_skill_pack_toggle_edit_restore(client):
-    headers = _headers(client)
-    packs = client.get("/api/skill-packs", headers=headers).json()
+    user_headers = _headers(client)
+    headers = _admin_headers(client)
+    packs = client.get("/api/skill-packs", headers=user_headers).json()
     pack = next(p for p in packs if p["pack_key"] == "storyboard-basics")
 
-    # 停用 / 启用
+    # 普通用户只读,不能修改或回退全站共享 Skill 包(防跨用户 Prompt 注入)
+    assert client.patch(
+        f"/api/skill-packs/{pack['id']}", headers=user_headers, json={"enabled": False}
+    ).status_code == 403
+    assert client.post(
+        f"/api/skill-packs/{pack['id']}/restore", headers=user_headers, json={"version": 1}
+    ).status_code == 403
+
+    # 停用 / 启用(管理员)
     r = client.patch(f"/api/skill-packs/{pack['id']}", headers=headers,
                      json={"enabled": False})
     assert r.status_code == 200 and r.json()["enabled"] is False
@@ -132,7 +147,7 @@ def test_skill_pack_toggle_edit_restore(client):
 
 def test_skill_pack_entries_validation(client):
     """条目归一走白名单:未知 kind/缺指令文本一律 400,不许脏条目入库。"""
-    headers = _headers(client)
+    headers = _admin_headers(client)
     packs = client.get("/api/skill-packs", headers=headers).json()
     pack = packs[0]
     r = client.patch(f"/api/skill-packs/{pack['id']}", headers=headers,

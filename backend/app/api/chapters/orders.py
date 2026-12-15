@@ -20,6 +20,7 @@ from typing import Any
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
+from app.api.deps import get_project_or_404
 from app.auth import get_current_user
 from app.db.models import (
     Chapter,
@@ -142,6 +143,7 @@ def get_order(
     user: User = Depends(get_current_user),
 ):
     """当前订单 + 预填。没有订单时 order 为 null,前端用 prefill 起草。"""
+    get_project_or_404(db, project_id)
     outline = (
         db.query(Outline)
         .filter(Outline.project_id == project_id, Outline.chapter_number == chapter_number)
@@ -172,6 +174,7 @@ def save_order(
     user: User = Depends(get_current_user),
 ):
     """保存草稿。已确认的订单再保存即回 draft(改了主意就要重新拍板)。"""
+    get_project_or_404(db, project_id)
     order = (
         db.query(ChapterOrder)
         .filter(
@@ -207,6 +210,7 @@ def confirm_order(
     user: User = Depends(get_current_user),
 ):
     """确认订单(可携带最终 payload 一并落库)。version+1,上一版归档 history。"""
+    get_project_or_404(db, project_id)
     order = (
         db.query(ChapterOrder)
         .filter(
@@ -249,6 +253,7 @@ def unconfirm_order(
     user: User = Depends(get_current_user),
 ):
     """撤回确认:回到 draft,内容保留;之后的生成回落蓝图行。"""
+    get_project_or_404(db, project_id)
     order = (
         db.query(ChapterOrder)
         .filter(
@@ -272,6 +277,7 @@ def delete_order(
     user: User = Depends(get_current_user),
 ):
     """删除订单:彻底回到蓝图行生成(存量行为)。"""
+    get_project_or_404(db, project_id)
     deleted = (
         db.query(ChapterOrder)
         .filter(

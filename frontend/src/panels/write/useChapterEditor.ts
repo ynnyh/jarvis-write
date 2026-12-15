@@ -94,7 +94,12 @@ export function useChapterEditor(hostRef: RefObject<HTMLDivElement | null>, opts
     view.focus();
     viewRef.current = view;
     setChars(opts.initialDoc.replace(/\s/g, "").length);
-    return () => { view.destroy(); viewRef.current = null; };
+    return () => {
+      view.destroy();
+      viewRef.current = null;
+      // 卸载时清掉父级脏锁,避免「丢弃修改切章/切空章」后脏标记永久卡死
+      dirtyCbRef.current?.(false);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

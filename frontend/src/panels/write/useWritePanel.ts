@@ -88,14 +88,14 @@ export function useWritePanel({ pid, outlines }: UseWritePanelArgs) {
   const [dockPrefill, setDockPrefill] = useState<DockPrefill | null>(null);
   const dockNonceRef = useRef(0);
   const [selectedPara, setSelectedPara] = useState<{ idx: number; text: string } | null>(null);
-  const [polishCompare, setPolishCompare] = useState<{ original: string; result: PolishResult } | null>(null);
+  const [polishCompare, setPolishCompare] = useState<{ chapterNumber: number; original: string; result: PolishResult } | null>(null);
   // ②档批注(docs/10 §4,跨章持久版):正文里 🖍 攒下的「这里不行」标记,落库
   // (chapter_marks 表),切章/刷新不丢——补齐内存版批注跨不了章的缺口。
   // marks=全书 open 标记;本章视图 chapterMarks 派生;AiDock 列出/成批发。
   // 两条改写流(按批注改/全书批修)统一「接受才销账,拒绝保留」——
   // 销账走 acceptMarkPair,由验收卡的单条接受回调触发。
   const [marks, setMarks] = useState<ChapterMark[]>([]);
-  const [reviseResult, setReviseResult] = useState<RevisePair[] | null>(null);
+  const [reviseResult, setReviseResult] = useState<{ chapterNumber: number; pairs: RevisePair[] } | null>(null);
   // 全书批修结果(跨章,按章分组):不为切章所清,逐章验收,全部关闭后清空;
   // 经 sessionStorage 暂存,切区/刷新回来可恢复(见 openMarksResult)。
   const [marksReviseResult, setMarksReviseResult] = useState<MarksReviseResult | null>(null);
@@ -224,8 +224,10 @@ export function useWritePanel({ pid, outlines }: UseWritePanelArgs) {
   useEffect(() => {
     try {
       const raw = sessionStorage.getItem(marksResultKey);
-      if (raw) setMarksReviseResult(JSON.parse(raw) as MarksReviseResult);
-    } catch { /* 损坏即忽略 */ }
+      setMarksReviseResult(raw ? (JSON.parse(raw) as MarksReviseResult) : null);
+    } catch {
+      setMarksReviseResult(null);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pid]);
 
@@ -251,6 +253,9 @@ export function useWritePanel({ pid, outlines }: UseWritePanelArgs) {
     setErr(""); setGenResult(null); closeVersions();
     setSelectedPara(null); setPolishCompare(null);
     setReviseResult(null);
+    // 切章时一并清掉 URL 上的 act(校对/评分卡),避免旧章动作卡一直挂在新章顶部
+    if (actRaw) setAct(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chapterNum, closeVersions, setGenResult]);
 
   // 章节正文拉取失败透传到面板错误区;未写的章 404 属预期(空态大卡承担引导),不透传

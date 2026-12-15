@@ -16,8 +16,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.api.admin import get_current_admin
 from app.auth import get_current_user
-from app.db.models import SkillPack
+from app.db.models import SkillPack, User
 from app.db.session import get_db
 from app.engines.skills.packs import (
     HISTORY_KEEP,
@@ -98,7 +99,12 @@ async def list_packs(db: Session = Depends(get_db)):
 
 
 @router.patch("/{pack_id}", response_model=SkillPackOut)
-async def patch_pack(pack_id: int, req: SkillPackPatch, db: Session = Depends(get_db)):
+async def patch_pack(
+    pack_id: int,
+    req: SkillPackPatch,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(get_current_admin),
+):
     """局部更新:启停随时可做;改条目则旧版存进 history(保留最近 HISTORY_KEEP 版)。"""
     pack = _pack_or_404(db, pack_id)
     if req.name is not None:
@@ -123,7 +129,12 @@ async def patch_pack(pack_id: int, req: SkillPackPatch, db: Session = Depends(ge
 
 
 @router.post("/{pack_id}/restore", response_model=SkillPackOut)
-async def restore_pack(pack_id: int, req: RestoreIn, db: Session = Depends(get_db)):
+async def restore_pack(
+    pack_id: int,
+    req: RestoreIn,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(get_current_admin),
+):
     """回退到历史某版的条目内容:当前版先入 history,回退内容存为新版本。"""
     pack = _pack_or_404(db, pack_id)
     snapshot = next(

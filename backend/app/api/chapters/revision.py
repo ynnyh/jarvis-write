@@ -253,12 +253,24 @@ async def edit_content(
     )
     if ch is None:
         raise HTTPException(status_code=404, detail=f"第 {chapter_number} 章尚未生成")
+    busy = (
+        list_running(f"chapter-{project_id}-")
+        + list_running(f"refresh-{project_id}-")
+        + list_running(f"gate-release-{project_id}-")
+    )
+    if busy:
+        raise HTTPException(
+            status_code=409,
+            detail=f"该书有章节生成/翻新/放行任务在进行中({busy[0][1]['stage']}),请稍候再保存以免被覆盖。",
+        )
     # 覆盖前留一版:手改后悔可回退到编辑前
     snapshot_chapter(db, ch, source="edited")
     ch.final_content = req.final_content.strip()
     ch.word_count = len(ch.final_content)
-    # 手改后内容未经审校/人工审核,回到待审核(docs/08 §5.5)
-    ch.status = "pending_review"
+    # 隔离章(quarantined)不能靠手改直接偷渡出隔离态——仍需重检或放行补走圣经/摘要;
+    # 非隔离章手改后未经审校/人工审核,回到待审核(docs/08 §5.5)。
+    if ch.status != "quarantined":
+        ch.status = "pending_review"
     db.commit()
     return ch
 

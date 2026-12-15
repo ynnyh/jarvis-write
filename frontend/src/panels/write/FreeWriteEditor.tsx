@@ -32,11 +32,32 @@ export default function FreeWriteEditor({
 }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [saving, setSaving] = useState(false);
+  const remoteDoc = chapter.final_content || chapter.draft_content || "";
+  const [externalChanged, setExternalChanged] = useState(false);
+  const lastRemoteRef = useRef(remoteDoc);
   const ed = useChapterEditor(hostRef, {
-    initialDoc: chapter.final_content || chapter.draft_content || "",
+    initialDoc: remoteDoc,
     genBlocked,
     onDirtyChange,
   });
+
+  // 响应外部正文变更(AI 润色/批注写回/历史回退/门禁重写):
+  // 未编辑直接同步到 CM6;若正在编辑则出提示条不静默覆盖也不让 Ctrl+S 覆盖掉外部新稿。
+  useEffect(() => {
+    if (remoteDoc === lastRemoteRef.current) return;
+    lastRemoteRef.current = remoteDoc;
+    if (remoteDoc === ed.getDoc()) {
+      setExternalChanged(false);
+      return;
+    }
+    if (!ed.dirty) {
+      ed.setDoc(remoteDoc);
+      ed.markSaved(remoteDoc);
+      setExternalChanged(false);
+    } else {
+      setExternalChanged(true);
+    }
+  }, [remoteDoc, ed]);
 
   async function save() {
     const content = ed.getDoc();
@@ -78,6 +99,20 @@ export default function FreeWriteEditor({
         </button>
       </div>
       {genBlocked && <div className="notice notice-warn mb-2">{genHint || "有任务在跑,编辑器暂时只读。"}</div>}
+      {externalChanged && (
+        <div className="notice notice-warn mb-2">
+          本章正文已被 AI 改写或版本回退更新(你当前编辑器里有未保存修改)。
+          <button
+            type="button"
+            className="btn-sm ml-2"
+            onClick={() => {
+              ed.setDoc(remoteDoc);
+              ed.markSaved(remoteDoc);
+              setExternalChanged(false);
+            }}
+          >载入最新版(放弃本地草稿)</button>
+        </div>
+      )}
       <div ref={hostRef} className={"free-write-host" + (genBlocked ? " is-locked" : "")} />
       <p className="hint">
         Ctrl+S 保存 · Ctrl+F 搜索替换 · Ctrl+Z 撤销;空行分段与正文处处一致。

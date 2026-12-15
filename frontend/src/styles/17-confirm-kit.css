@@ -23,7 +23,7 @@
   color: var(--ok);
   white-space: nowrap;
 }
-.ck-gate .ck-confirm { border-color: var(--ok-line); color: var(--ok); }
+.ck-gate .ck-confirm:not(.primary) { border-color: var(--ok-line); color: var(--ok); }
 
 /* ---- StaleBadge:上游改动后的「已作废」可见标记 ---- */
 .ck-stale {

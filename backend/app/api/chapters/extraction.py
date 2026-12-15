@@ -196,12 +196,6 @@ async def contract_reextract_async(
             auto_released = False
             if not blocker_list and ch2.status == "quarantined":
                 project = session.get(Project, project_id)
-                session.query(ChapterIssue).filter(
-                    ChapterIssue.chapter_id == ch2.id,
-                    ChapterIssue.status == "open",
-                ).update({"status": "ignored"}, synchronize_session=False)
-                ch2.status = "pending_review"
-                session.commit()
                 update_stage(job_id, "设定已无冲突,自动补走圣经/摘要(自动放行)")
                 outline = get_outline(session, project_id, chapter_number)
                 await apply_chapter_tail(
@@ -214,6 +208,12 @@ async def contract_reextract_async(
                     session, project, chapter_number,
                     progress=lambda s: update_stage(job_id, f"自动放行 {s}"),
                 )
+                # 全部章后链路完成后才解除 quarantined,防止中途失败卡成半同步态
+                session.query(ChapterIssue).filter(
+                    ChapterIssue.chapter_id == ch2.id,
+                    ChapterIssue.status == "open",
+                ).update({"status": "ignored"}, synchronize_session=False)
+                ch2.status = "pending_review"
                 session.commit()
                 auto_released = True
             handoff = handoff_payload(session, ch2)

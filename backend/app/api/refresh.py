@@ -231,17 +231,24 @@ async def heavy_refresh_async(
         from app.engines.pipeline.chapter import generate_chapter
 
         done: list[int] = []
-        total = len(nums)
-        for i, n in enumerate(nums, 1):
+        pending = list(nums)
+        total = len(pending)
+        for i in range(1, total + 1):
+            n = pending[i - 1]
             session = SessionLocal()
             try:
                 project = session.get(Project, project_id)
-                chapter, issues, *_ = await generate_chapter(
+                chapter, issues, _stats, guard_result, *_ = await generate_chapter(
                     session, project, n,
                     progress=lambda s, _n=n, _i=i: progress(f"[{_i}/{total}] 第 {_n} 章:{s}"),
                     revision=directive or None,
                 )
                 session.commit()
+                # 拆章后顺移剩余待翻新章号,避免静默覆盖刚拆出来的后半章
+                if getattr(guard_result, "action", None) == "split":
+                    for k in range(i, len(pending)):
+                        if pending[k] > n:
+                            pending[k] += 1
                 # 一致性门禁拦截(quarantined):generate_chapter 不抛异常、正常返回,
                 # 但该章未走章后抽取/摘要,与"失败即停"同语义(后续章会踩旧摘要重写)。
                 # 必须停下并如实上报——绝不静默计入 rewritten(那正是"假成功"坑),
@@ -257,9 +264,9 @@ async def heavy_refresh_async(
                         "total": total,
                         "stopped_at": n,
                         # quarantine 分支:该章正文已生成(只是被拦),用户会去写作页就地处理它
-                        #(按矛盾重写 / 改设定 / 忽略放行),故剩余从下一章 nums[i:] 起——不把本章
+                        #(按矛盾重写 / 改设定 / 忽略放行),故剩余从下一章 pending[i:] 起——不把本章
                         # 塞回去重跑,否则"忽略放行后续跑又被拦"会成死循环(异常分支才含当前章重试)。
-                        "remaining": nums[i:],
+                        "remaining": pending[i:],
                         "quarantined": True,
                         "error": (
                             f"第 {n} 章重写后与设定有硬矛盾,被拦下了:{desc}。"
@@ -276,7 +283,7 @@ async def heavy_refresh_async(
                     "rewritten": done,
                     "total": total,
                     "stopped_at": n,
-                    "remaining": nums[i - 1:],
+                    "remaining": pending[i - 1:],
                     "quarantined": False,
                     "error": f"第 {n} 章重写失败:{normalize_job_error(exc)[:300]}",
                 }

@@ -2,7 +2,7 @@
 // 列表(建卡/打开/删除) + 工作台(设定 → AI 分集大纲 → 逐集生成/改稿)。
 // 与系列短片页同一套组织:id 在路由上,/scripts 列表、/scripts/:id 工作台。
 import { useCallback, useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Script, ScriptEpisode, scriptsApi } from "../scriptsApi";
 import { api, Project } from "../api";
 import { toast } from "../ui/Toaster";
@@ -31,6 +31,8 @@ function minutesOf(words: number) {
 // ================= 列表 =================
 function ScriptsList() {
   const nav = useNavigate();
+  const [searchParams] = useSearchParams();
+  const presetProjectId = Number(searchParams.get("project") || 0);
   const [rows, setRows] = useState<Script[] | null>(null);
   const [title, setTitle] = useState("");
   const [genre, setGenre] = useState("");
@@ -39,15 +41,23 @@ function ScriptsList() {
   const [creating, setCreating] = useState(false);
   // ---- 小说改编:选定稿小说 → AI 压缩成改编蓝本 → 分集大纲 → 建剧本 ----
   const [projects, setProjects] = useState<Project[]>([]);
-  const [adaptPid, setAdaptPid] = useState(0);
+  const [adaptPid, setAdaptPid] = useState(presetProjectId);
   const [adaptEps, setAdaptEps] = useState(12);
   const [adapting, setAdapting] = useState(false);
 
   useEffect(() => {
     api.listProjects()
-      .then((ps) => { setProjects(ps); if (ps.length > 0) setAdaptPid((v) => v || ps[0].id); })
+      .then((ps) => {
+        setProjects(ps);
+        if (ps.length > 0) {
+          setAdaptPid((v) => {
+            if (presetProjectId && ps.some((p) => p.id === presetProjectId)) return presetProjectId;
+            return v || ps[0].id;
+          });
+        }
+      })
       .catch(() => setProjects([]));
-  }, []);
+  }, [presetProjectId]);
 
   async function adapt() {
     if (!adaptPid) return;

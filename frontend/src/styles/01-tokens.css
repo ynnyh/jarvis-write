@@ -56,11 +56,13 @@
   --lock-card-bg: rgba(255, 255, 255, 0.75);
   --lock-card-line: rgba(255, 255, 255, 0.7);
 
-  /* 字体栈:UI 用无衬线,阅读/正文/大标题用衬线(Noto Serif SC 本地自托管) */
+  /* 字体栈:UI 用无衬线,阅读/正文/大标题用衬线,代码/时间码用等宽 */
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
     "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   --font-serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong",
-    "Noto Serif CJK SC", Georgia, "Times New Roman", serif;
+    "SimSun", "Noto Serif CJK SC", Georgia, "Times New Roman", serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  --gacha-flip-ms: 520ms;
 
   /* 字号阶梯 */
   --fs-xs: 12px;

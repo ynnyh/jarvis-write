@@ -12,12 +12,13 @@
   background: var(--surface); border-right: 1px solid var(--line);
   padding: var(--sp-5) 12px;
 }
-/* 移动端 ☰ 抽屉形态(同一份 Sidebar):盖在内容上,点遮罩关闭 */
+/* 移动端 ☰ 抽屉形态(同一份 Sidebar):盖在内容上,点遮罩关闭;顶条已有任务中心,抽屉内隐藏防重复 */
 .app-side-drawer {
   position: fixed; inset: 0 auto 0 0; width: min(84vw, 300px);
   z-index: 71; box-shadow: var(--shadow-lg);
   animation: m-slide-in 0.18s ease-out;
 }
+.app-side-drawer .side-tasks { display: none; }
 /* 品牌名:必须是 block 而不是 column flex——`jarvis<span>·write</span>` 里的裸文本
    在 flex 容器里会被包成独立的匿名 item,竖排后品牌名断成「jarvis / ·write」两行 */
 .side-brand {

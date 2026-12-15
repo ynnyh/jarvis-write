@@ -163,24 +163,44 @@ async def build_skeleton_segments(
             "title": "终局", "goal": "收束全部主线与伏笔,完成架构中的终局。",
             "conflict": "最终决战", "start_state": "全线压顶", "end_state": "尘埃落定",
         })
-    segments: list[dict] = list(kept_locked)
-    cursor = 1
-    for s in gen:
-        while any(k["start"] <= cursor <= k["end"] for k in kept_locked):
-            cursor = kept_locked and max(k["end"] for k in kept_locked) + 1 or cursor
-        end = min(cursor + size - 1, p.target_chapters)
-        if end < cursor:
-            break
-        segments.append({
-            "start": cursor, "end": end,
-            "title": str(s.get("title") or ""),
-            "goal": str(s["goal"]).strip(),
-            "conflict": str(s.get("conflict") or ""),
-            "start_state": str(s.get("start_state") or ""),
-            "end_state": str(s.get("end_state") or ""),
-            "confirmed": False, "locked": False,
-        })
-        cursor = end + 1
+    # 按空隙填段:先对锁定段按 start 排序并算出全部可用空隙 [(gs, ge), ...],
+    # 只在空隙内放置新段,避免中段空洞/区间重叠/顺序错乱。
+    sorted_locked = sorted(kept_locked, key=lambda k: (k["start"], k["end"]))
+    gaps: list[tuple[int, int]] = []
+    pos = 1
+    for k in sorted_locked:
+        if k["start"] > pos:
+            gaps.append((pos, min(k["start"] - 1, p.target_chapters)))
+        pos = max(pos, k["end"] + 1)
+    if pos <= p.target_chapters:
+        gaps.append((pos, p.target_chapters))
+
+    segments: list[dict] = list(sorted_locked)
+    gen_iter = iter(gen)
+    for gs, ge in gaps:
+        cur = gs
+        while cur <= ge:
+            s = next(gen_iter, None)
+            if s is None:
+                s = {
+                    "title": "承接段",
+                    "goal": "衔接前后卷推进主线与人物弧光。",
+                    "conflict": "主线升级",
+                    "start_state": "",
+                    "end_state": "",
+                }
+            end = min(cur + size - 1, ge)
+            segments.append({
+                "start": cur, "end": end,
+                "title": str(s.get("title") or ""),
+                "goal": str(s["goal"]).strip(),
+                "conflict": str(s.get("conflict") or ""),
+                "start_state": str(s.get("start_state") or ""),
+                "end_state": str(s.get("end_state") or ""),
+                "confirmed": False, "locked": False,
+            })
+            cur = end + 1
+    segments.sort(key=lambda seg: (seg["start"], seg["end"]))
     if not segments:
         raise RuntimeError("骨架生成失败(模型输出无法解析),请重试。")
     return segments
@@ -370,6 +390,7 @@ async def pave_segment_async(
                 start_chapter=seg_local["start"],
                 end_chapter=seg_local["end"],
                 word_number=p.target_words_per_chapter,
+                intent_block=render_intent_block(p),
             )
             update_stage(job_id, "落库中")
             outlines = save_blueprint(session, p, chapters)

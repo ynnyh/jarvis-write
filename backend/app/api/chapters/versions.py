@@ -11,6 +11,7 @@ from app.api.deps import get_project_or_404
 from app.chapter_versions import snapshot_chapter
 from app.db.models import ChapterVersion
 from app.db.session import get_db
+from app.jobs import list_running
 
 from ._common import ChapterDetail, _get_chapter_or_404
 
@@ -103,11 +104,22 @@ async def restore_version(
         raise HTTPException(status_code=404, detail="版本不存在")
     if not v.final_content:
         raise HTTPException(status_code=400, detail="该版本无正文,无法回滚")
+    busy = (
+        list_running(f"chapter-{project_id}-")
+        + list_running(f"refresh-{project_id}-")
+        + list_running(f"gate-release-{project_id}-")
+    )
+    if busy:
+        raise HTTPException(
+            status_code=409,
+            detail=f"该书有章节生成/翻新/放行任务在进行中({busy[0][1]['stage']}),请稍候再回滚以免被覆盖。",
+        )
     snapshot_chapter(db, ch, source="restored")
     ch.final_content = v.final_content
     ch.draft_content = v.draft_content or ch.draft_content
     ch.word_count = len(ch.final_content)
-    # 回滚后的正文未经审核,回到待审核(docs/08 §5.5)
-    ch.status = "pending_review"
+    # 隔离章不能靠回滚偷渡出隔离态;非隔离章回滚后回到待审核(docs/08 §5.5)
+    if ch.status != "quarantined":
+        ch.status = "pending_review"
     db.commit()
     return ch

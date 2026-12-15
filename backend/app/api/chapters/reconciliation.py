@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.api.deps import get_project_or_404
 from app.auth import get_current_user
 from app.db.models import (
     Chapter,
@@ -222,6 +223,7 @@ def get_reconciliation(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    get_project_or_404(db, project_id)
     pending_rows = (
         db.query(Relationship)
         .filter(
@@ -308,6 +310,7 @@ def confirm_reconciliation(
     user: User = Depends(get_current_user),
 ):
     """作者裁决:确认的边转正;否决的边删除并收口其证据事实。"""
+    get_project_or_404(db, project_id)
     qs = (
         db.query(Relationship)
         .filter(

@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.api.deps import get_project_or_404
 from app.auth import get_current_user
 from app.db.models import ChapterFeedback, User
 from app.db.session import get_db
@@ -63,6 +64,7 @@ async def upsert_feedback(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> FeedbackOut:
+    get_project_or_404(db, project_id)
     chapter = _get_chapter_or_404(db, project_id, chapter_number)
     if body.rating == "bad" and not body.comment.strip() and not body.categories:
         raise HTTPException(
@@ -97,6 +99,7 @@ async def get_my_feedback(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    get_project_or_404(db, project_id)
     chapter = _get_chapter_or_404(db, project_id, chapter_number)
     row = (
         db.query(ChapterFeedback)

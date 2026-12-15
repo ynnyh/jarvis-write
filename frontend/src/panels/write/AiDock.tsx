@@ -47,15 +47,15 @@ interface Props {
   onSaved: (updated: ChapterDetail) => void;
   // 意见清单 ④:带着修改意见走父级 generate 链路(重写)
   onRegenerate: (revision: string) => void;
-  // 意见清单 ③:整章优化完成,父级在正文区顶部渲染 PolishCompareCard
-  onPolishResult: (original: string, result: PolishResult) => void;
+  // 意见清单 ③:整章优化完成,父级在正文区顶部渲染 PolishCompareCard(携带发起章号防串章)
+  onPolishResult: (chapterNum: number, original: string, result: PolishResult) => void;
   // ②档:全书待处理标记(落库持久,父级持有;这里展示本章的、并统计全书的)
   marks: ChapterMark[];
   // 移除一条本章标记(用户点 × 或点已失效项;idx=本章标记数组下标)
   onRemoveAnnotation: (listIdx: number) => void;
   // 「按批注改」job 完成:成批定点润色结果交父级渲染 AnnotatedReviseCard 逐段验收;
   // markIds 与 pairs 同序(pairs[i] ↔ markIds[i]),供父级在接受时销账对应标记
-  onReviseResult: (pairs: RevisePair[], markIds: number[]) => void;
+  onReviseResult: (chapterNum: number, pairs: RevisePair[], markIds: number[]) => void;
   // 「全书批修」job 完成:跨章待验收替换对交父级按章渲染验收卡(MarksReviseCards)
   onMarksReviseResult: (result: MarksReviseResult) => void;
 }
@@ -66,7 +66,9 @@ export default function AiDock({
   marks, onRemoveAnnotation, onReviseResult, onMarksReviseResult,
 }: Props) {
   const { isMobile } = useBreakpoint();
-  const { run: runJob } = useJob();
+  const { run: runJob, abortAll } = useJob();
+  // 切章代际号:切章时递增并中止在途本地轮询,丢弃旧章延迟返回的流式 token/结果,杜绝跨章串写
+  const epochRef = useRef(0);
   const [mode, setMode] = useState<DockMode>("chat");
   // 两个模式各自一份对话历史(切模式清空,见 switchMode)
   const [chatMsgs, setChatMsgs] = useState<Msg[]>([]);
@@ -94,11 +96,14 @@ export default function AiDock({
   useEffect(() => { if (!collapsed) setHasNew(false); }, [collapsed]);
   const logRef = useRef<HTMLDivElement>(null);
 
-  // 切章:清空全部跟随旧章的对话/意见/建议状态
+  // 切章:递增代际号 + 中止旧章轮询 + 清空全部跟随旧章的对话/意见/建议/阶段状态
   useEffect(() => {
-    setChatMsgs([]); setReviseMsgs([]); setInput(""); setErr("");
-    setSuggestion(null); setDirective(""); setSuggestedLevel(null); setPolishStage("");
-  }, [pid, chapterNum]);
+    epochRef.current += 1;
+    abortAll();
+    setChatMsgs([]); setReviseMsgs([]); setInput(""); setErr(""); setBusy(false);
+    setSuggestion(null); setDirective(""); setSuggestedLevel(null);
+    setPolishStage(""); setReviseStage("");
+  }, [pid, chapterNum, abortAll]);
 
   // 外部预填:写入输入框(+切模式)并展开窄栏
   useEffect(() => {
@@ -127,6 +132,7 @@ export default function AiDock({
   async function send() {
     const text = input.trim();
     if (!text || busy) return;
+    const epoch = epochRef.current;
     const setMsgs = mode === "chat" ? setChatMsgs : setReviseMsgs;
     const snapshot = msgs; // 失败回滚基线(发送前的完整历史)
     // 立即推入用户气泡 + 空的 AI 气泡(占位);token 逐字填进这个空气泡 = 真打字机
@@ -134,8 +140,9 @@ export default function AiDock({
     setMsgs([...next, { role: "assistant" as const, content: "" }]);
     setInput("");
     setBusy(true); setErr("");
-    // 逐字把 delta 追加到最后一个(AI)气泡;防御:末条不是 assistant 就不动
-    const onToken = (delta: string) =>
+    // 逐字把 delta 追加到最后一个(AI)气泡;切章后丢弃旧章流式 token
+    const onToken = (delta: string) => {
+      if (epochRef.current !== epoch) return;
       setMsgs((m) => {
         const last = m[m.length - 1];
         if (!last || last.role !== "assistant") return m;
@@ -143,8 +150,10 @@ export default function AiDock({
         copy[copy.length - 1] = { ...last, content: last.content + delta };
         return copy;
       });
+    };
     // 用权威 reply 收敛最后一个气泡(消除分帧/尾缓冲的细微差异)
-    const settle = (reply: string) =>
+    const settle = (reply: string) => {
+      if (epochRef.current !== epoch) return;
       setMsgs((m) => {
         const last = m[m.length - 1];
         if (!last || last.role !== "assistant") return m;
@@ -152,9 +161,11 @@ export default function AiDock({
         copy[copy.length - 1] = { role: "assistant", content: reply };
         return copy;
       });
+    };
     try {
       if (mode === "chat") {
         const r = await api.discussFragmentStream(pid, chapterNum, next, selectedPara?.text ?? "", onToken);
+        if (epochRef.current !== epoch) return;
         settle(r.reply);
         // 有选中段且 AI 给了改写 → 浮「采用此改写」块;整章问答(只答不改)不会有 suggestion
         setSuggestion(r.suggestion && selectedPara
@@ -162,16 +173,20 @@ export default function AiDock({
           : null);
       } else {
         const r = await api.discussRevisionStream(pid, chapterNum, next, onToken);
+        if (epochRef.current !== epoch) return;
         settle(r.reply);
         if (r.directive) { setDirective(r.directive); setSuggestedLevel(r.suggested_level); }
       }
       if (collapsedRef.current) setHasNew(true);
     } catch (e) {
+      if (epochRef.current !== epoch) return;
       // 失败:回滚到发送前(去掉用户气泡 + 空 AI 气泡),回填输入框方便重发
       setMsgs(snapshot);
       setInput(text);
       setErr(errMsg(e));
-    } finally { setBusy(false); }
+    } finally {
+      if (epochRef.current === epoch) setBusy(false);
+    }
   }
 
   // 「采用此改写」:与 Prose 气泡同一条 paraEdit 写回链路(段落序号 + 原文快照守卫)
@@ -198,15 +213,18 @@ export default function AiDock({
   async function runPolish() {
     if (!directive.trim() || polishStage) return;
     if (!(await confirmPeakPricing(1))) return; // 峰时(官方 ×2)提示,会话内确认一次
+    const epoch = epochRef.current;
+    const originChapter = chapterNum;
+    const originText = current.final_content || current.draft_content;
     setPolishStage("排队中"); setErr("");
     try {
       const r = await runJob<PolishResult>(
-        () => api.polishChapterAsync(pid, chapterNum, { polish_style: ["去AI味"] }, directive.trim()),
-        { kind: `polish-${pid}-${chapterNum}`, onStage: (s) => setPolishStage(s) });
-      if (r) onPolishResult(current.final_content || current.draft_content, r);
+        () => api.polishChapterAsync(pid, originChapter, { polish_style: ["去AI味"] }, directive.trim()),
+        { kind: `polish-${pid}-${originChapter}`, onStage: (s) => { if (epochRef.current === epoch) setPolishStage(s); } });
+      if (r && epochRef.current === epoch) onPolishResult(originChapter, originText, r);
     } catch (e) {
-      setErr(errMsg(e));
-    } finally { setPolishStage(""); }
+      if (epochRef.current === epoch) setErr(errMsg(e));
+    } finally { if (epochRef.current === epoch) setPolishStage(""); }
   }
 
   // ②档「按批注改」:把本章未失效标记成批发去 revise-annotated-async(逐条定点润色),
@@ -216,16 +234,18 @@ export default function AiDock({
     const fresh = chapterMarks.filter((m) => !chapterStaleIdx.has(m.para_idx));
     if (!fresh.length || reviseStage) return;
     if (!(await confirmPeakPricing(1))) return; // 峰时(官方 ×2)提示,会话内确认一次
+    const epoch = epochRef.current;
+    const originChapter = chapterNum;
     setReviseStage("排队中"); setErr("");
     try {
       const r = await runJob<{ pairs: RevisePair[] }>(
-        () => api.reviseAnnotatedAsync(pid, chapterNum,
+        () => api.reviseAnnotatedAsync(pid, originChapter,
           fresh.map((m) => ({ para_idx: m.para_idx, original: m.snapshot, note: m.note }))),
-        { kind: `revise-annotated-${pid}-${chapterNum}`, onStage: (s) => setReviseStage(s) });
-      if (r) onReviseResult(r.pairs, fresh.map((m) => m.id));
+        { kind: `revise-annotated-${pid}-${originChapter}`, onStage: (s) => { if (epochRef.current === epoch) setReviseStage(s); } });
+      if (r && epochRef.current === epoch) onReviseResult(originChapter, r.pairs, fresh.map((m) => m.id));
     } catch (e) {
-      setErr(errMsg(e));
-    } finally { setReviseStage(""); }
+      if (epochRef.current === epoch) setErr(errMsg(e));
+    } finally { if (epochRef.current === epoch) setReviseStage(""); }
   }
 
   // 全书批修:一句总描述驱动全书 open 标记成批改写(跨章),结果按章出验收卡。

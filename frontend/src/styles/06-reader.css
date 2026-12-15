@@ -82,13 +82,13 @@
   --text: #c8ccd3;
   --text-2: #9aa0a9;
   --text-3: #7d838d;
-  --brand: #8b93ff;
-  --brand-hover: #a0a6ff;
-  --brand-weak: #272b47;
-  --brand-line: #3d4372;
-  --brand-ring: rgba(139, 147, 255, 0.28);
-  --on-brand: #181a30;
-  --on-brand-weak: rgba(24, 26, 48, 0.28);
+  --brand: #9db8c4;
+  --brand-hover: #b2cad5;
+  --brand-weak: #232d32;
+  --brand-line: #36474f;
+  --brand-ring: rgba(157, 184, 196, 0.28);
+  --on-brand: #181a1d;
+  --on-brand-weak: rgba(24, 26, 29, 0.28);
   --ok: #55b98a;   --ok-weak: #1e2f27;   --ok-line: #2f4d3f;
   --warn: #d99a4e; --warn-weak: #2d2517; --warn-line: #54452a;
   --err: #e06c6c;  --err-weak: #352225;  --err-line: #553636;
@@ -326,7 +326,7 @@
   padding-left: 20px;
   font-size: var(--fs-sm);
   line-height: 1.7;
-  color: var(--text-1);
+  color: var(--text);
   max-height: 46vh;
   overflow-y: auto;
 }

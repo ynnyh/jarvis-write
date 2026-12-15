@@ -22,26 +22,26 @@ function ModelRolesStrip() {
   ];
 
   return (
-    <div style={{ marginTop: 12, paddingTop: 12, borderTop: "0.5px solid var(--color-border-tertiary)" }}>
+    <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--line)" }}>
       <div className="hint" style={{ marginBottom: 6 }}>当前模型角色分配</div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>
         {items.map((it) => (
           <div key={it.key} style={{
-            background: "var(--color-background-secondary)",
-            borderRadius: "var(--border-radius-md)", padding: "8px 10px",
+            background: "var(--surface-2)",
+            borderRadius: "var(--r-md)", padding: "8px 10px",
           }}>
-            <div style={{ fontSize: 12, color: "var(--color-text-secondary)" }}>{it.label}</div>
+            <div style={{ fontSize: 12, color: "var(--text-2)" }}>{it.label}</div>
             <div style={{ fontSize: 13, fontWeight: 500, marginTop: 2, overflow: "hidden",
               textOverflow: "ellipsis", whiteSpace: "nowrap" }}
               title={`${it.cfg.name}${it.cfg.model ? " · " + it.cfg.model : ""}`}>
               {it.cfg.name}
             </div>
-            <div style={{ fontSize: 11, color: "var(--color-text-tertiary)" }}>{it.hint}</div>
+            <div style={{ fontSize: 11, color: "var(--text-3)" }}>{it.hint}</div>
           </div>
         ))}
       </div>
       {roles.advice && (
-        <div className="hint" style={{ marginTop: 8, color: "var(--color-text-warning, #BA7517)" }}>
+        <div className="hint" style={{ marginTop: 8, color: "var(--warn)" }}>
           {roles.advice}
         </div>
       )}

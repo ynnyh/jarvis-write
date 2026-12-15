@@ -62,8 +62,9 @@ describe("前端约定门禁", () => {
 
     const bad: string[] = [];
     for (const f of FILES.filter((f) => !isUiLayer(f.path))) {
-      for (const m of f.text.matchAll(/(?:^|\n)\s*(?:export\s+)?function\s+([A-Z]\w+)/g)) {
-        if (uiExports.has(m[1])) bad.push(`${f.path} 重定义了 ${m[1]}`);
+      for (const m of f.text.matchAll(/(?:^|\n)\s*(?:export\s+)?(?:function\s+([A-Z]\w+)|const\s+([A-Z]\w+)\s*=\s*(?:\(|function\b))/g)) {
+        const name = m[1] || m[2];
+        if (name && uiExports.has(name)) bad.push(`${f.path} 重定义了 ${name}`);
       }
     }
     expect(bad, `影子组件——请直接 import ui/ 里的实现:\n${bad.join("\n")}`).toEqual([]);
@@ -112,5 +113,49 @@ describe("前端约定门禁", () => {
       });
     }
     expect(bad, `表单请用 .form-grid/.field/.form-actions 骨架:\n${bad.join("\n")}`).toEqual([]);
+  });
+
+  it("CSS 与 TSX 中引用的 var(--*) 必须全部在样式令牌中有定义(零幽灵变量)", async () => {
+    // 理由:此前全站潜伏了 30+ 处未定义 CSS 变量(--bd/--acc/--border/--surface-1/--text-1 等),
+    // 导致选中态失框、暗色模式冒刺眼白块或元素隐身。这里一次钉死防复发。
+    // Vitest 默认关闭 CSS 加载器导致 import.meta.glob("*.css?raw") 返回空对象,改用 node:fs 直读。
+    const fsMod = "node:fs";
+    const pathMod = "node:path";
+    const urlMod = "node:url";
+    const fs = await import(/* @vite-ignore */ fsMod) as {
+      readdirSync: (p: string) => string[];
+      readFileSync: (p: string, enc: string) => string;
+    };
+    const path = await import(/* @vite-ignore */ pathMod) as {
+      dirname: (p: string) => string;
+      resolve: (...p: string[]) => string;
+      join: (...p: string[]) => string;
+    };
+    const { fileURLToPath } = await import(/* @vite-ignore */ urlMod) as {
+      fileURLToPath: (u: string) => string;
+    };
+    const stylesDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../styles");
+    const cssFiles = fs.readdirSync(stylesDir)
+      .filter((name) => name.endsWith(".css"))
+      .map((name) => ({
+        path: `styles/${name}`,
+        text: fs.readFileSync(path.join(stylesDir, name), "utf8"),
+      }));
+
+    const defs = new Set<string>();
+    for (const f of cssFiles) {
+      for (const m of f.text.matchAll(/(--[a-zA-Z0-9_-]+)\s*:/g)) defs.add(m[1]);
+    }
+    expect(defs.size).toBeGreaterThan(40); // 自检:确实读到了 01-tokens.css 等令牌
+
+    const bad: string[] = [];
+    for (const f of [...cssFiles, ...FILES]) {
+      for (const { no, line } of codeLines(f.text)) {
+        for (const m of line.matchAll(/var\(\s*(--[a-zA-Z0-9_-]+)/g)) {
+          if (!defs.has(m[1])) bad.push(`${f.path}:${no} 引用了未定义变量 ${m[1]}`);
+        }
+      }
+    }
+    expect(bad, `以下文件引用了未定义的 CSS 变量,请改用 01-tokens.css 现有令牌:\n${bad.join("\n")}`).toEqual([]);
   });
 });

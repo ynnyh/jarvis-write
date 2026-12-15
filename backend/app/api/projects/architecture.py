@@ -100,6 +100,7 @@ async def generate_project_architecture(
         dna=project.dna,
         directive=req.directive,
         open_ended=project.open_ended,
+        intent_block=render_intent_block(project),
     )
     arch = save_architecture(db, project, result)
     db.commit()
@@ -139,6 +140,7 @@ async def generate_project_architecture_async(
                 directive=req.directive,
                 open_ended=project.open_ended,
                 progress=lambda s: update_stage(job_id, s),
+                intent_block=render_intent_block(project),
             )
             update_stage(job_id, "落库中")
             arch = save_architecture(session, project, result)

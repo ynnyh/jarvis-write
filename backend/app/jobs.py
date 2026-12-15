@@ -196,13 +196,33 @@ def get_job_persisted(job_id: str) -> dict[str, Any] | None:
         return None
 
 
-def list_running(kind_prefix: str) -> list[tuple[str, dict[str, Any]]]:
-    """按 kind 前缀列出运行中的任务(去重复提交/断线重连用)。"""
+def _kind_matches(kind: str, prefix: str) -> bool:
+    """精确边界前缀匹配:防 'sample-chain-1' 误命中 'sample-chain-10'。
+
+    - prefix 为空:匹配全部
+    - prefix 以 '-' / ':' 结尾:标准前缀匹配(如 'chapter-1-' 命中 'chapter-1-3')
+    - 其余情况:必须精确相等,或后续紧跟 '-' / ':' 分隔符
+    """
+    if not prefix:
+        return True
+    if prefix[-1] in ("-", ":"):
+        return kind.startswith(prefix)
+    if kind == prefix:
+        return True
+    return kind.startswith(prefix + "-") or kind.startswith(prefix + ":")
+
+
+def list_running(
+    kind_prefix: str, *, owner_id: Any = None
+) -> list[tuple[str, dict[str, Any]]]:
+    """按 kind 边界前缀列出运行中的任务(去重复提交/断线重连用)。"""
     with _LOCK:
         return [
             (jid, dict(job))
             for jid, job in _JOBS.items()
-            if job["status"] == "running" and job["kind"].startswith(kind_prefix)
+            if job["status"] == "running"
+            and _kind_matches(job["kind"], kind_prefix)
+            and (owner_id is None or job.get("owner_id") == owner_id)
         ]
 
 

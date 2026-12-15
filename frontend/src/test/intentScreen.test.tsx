@@ -159,4 +159,14 @@ describe("IntentScreen 整卡重出", () => {
     expect(mocks.intentReadback.mock.calls[0][1].feedback).toBe("不是架空,就是真实历史");
     await waitFor(() => expect(screen.getByLabelText(/世界坐标/)).toHaveValue("真实历史:民国上海"));
   });
+
+  it("数组字段(味道/必须保留/不要出现)按回车换行不被吞掉,失焦后规整", async () => {
+    renderScreen();
+    const flavor = await screen.findByLabelText(/味道/);
+    fireEvent.change(flavor, { target: { value: "冷硬\n市井\n" } });
+    expect(flavor).toHaveValue("冷硬\n市井\n");
+    fireEvent.change(flavor, { target: { value: "冷硬\n市井\n黑色幽默" } });
+    fireEvent.blur(flavor);
+    expect(flavor).toHaveValue("冷硬\n市井\n黑色幽默");
+  });
 });

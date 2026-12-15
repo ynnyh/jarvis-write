@@ -117,8 +117,17 @@ async def generate_async(
 ):
     """异步生成:立即返回 job_id,前端轮询 /api/jobs/{job_id} 看五段进度。"""
     get_project_or_404(db, project_id)  # 先校验存在
-    # 防重复提交:同一项目同时只跑一个章节任务(生成/队列/一致性同步)。
+    # 防重复提交:同一项目同时只跑一个章节任务(生成/队列/一致性同步/翻新/样稿链)。
     # 同章已在生成 → 直接复用该任务(前端接上轮询);他章/队列在跑 → 明确拒绝。
+    busy_other = (
+        list_running(f"refresh-{project_id}-")
+        + list_running(f"sample-chain-{project_id}")
+    )
+    if busy_other:
+        raise HTTPException(
+            status_code=409,
+            detail=f"项目有其他写章任务在进行中({busy_other[0][1]['stage']}),请等它完成再发起生成。",
+        )
     for jid, job in list_running(f"chapter-{project_id}-") + list_running(f"re-extract-{project_id}-"):
         tail = job["kind"].rsplit("-", 1)[1]
         if not tail.isdigit():
@@ -172,8 +181,13 @@ async def generate_queue(
         raise HTTPException(
             status_code=400, detail=f"第 {missing} 章还没有大纲蓝图,先去「大纲」生成。"
         )
-    # 互斥:项目下任何章节任务(单章/队列/同步)在跑都拒绝
-    busy = list_running(f"chapter-{project_id}-") + list_running(f"re-extract-{project_id}-")
+    # 互斥:项目下任何章节任务(单章/队列/同步/翻新/样稿链)在跑都拒绝
+    busy = (
+        list_running(f"chapter-{project_id}-")
+        + list_running(f"re-extract-{project_id}-")
+        + list_running(f"refresh-{project_id}-")
+        + list_running(f"sample-chain-{project_id}")
+    )
     if busy:
         raise HTTPException(
             status_code=409,
@@ -189,8 +203,10 @@ async def generate_queue(
 
     async def runner() -> None:
         completed: list[dict] = []
-        total = len(nums)
-        for i, n in enumerate(nums, 1):
+        pending = list(nums)
+        total = len(pending)
+        for i in range(1, total + 1):
+            n = pending[i - 1]
             session = SessionLocal()
             try:
                 project = session.get(Project, project_id)
@@ -212,7 +228,7 @@ async def generate_queue(
                         # 前端据此挂「一键续跑」,用户不必手动重选剩余区间
                         finish_job(job_id, {
                             "completed": completed, "total": total,
-                            "stopped_at": n, "remaining": nums[i - 1:],
+                            "stopped_at": n, "remaining": pending[i - 1:],
                             "quarantined": False,
                             "error": (
                                 f"严格连写模式:第 {n - 1} 章尚未人工审核通过"
@@ -222,7 +238,7 @@ async def generate_queue(
                             ),
                         })
                         return
-                chapter, issues, _stats, _guard, _review, _preflight = (
+                chapter, issues, _stats, guard_result, _review, _preflight = (
                     await generate_chapter(
                         session, project, n, req.tendency,
                         progress=lambda s, _n=n, _i=i: update_stage(
@@ -231,6 +247,12 @@ async def generate_queue(
                     )
                 )
                 session.commit()
+                # 若本章触发字数守卫拆章(N 拆成 N 和 N+1),后续所有未写章号整体顺移 +1,
+                # 避免队列下一轮拿旧章号 N+1 把刚拆出的后半章静默覆盖重写。
+                if getattr(guard_result, "action", None) == "split":
+                    for k in range(i, len(pending)):
+                        if pending[k] > n:
+                            pending[k] += 1
                 # 一致性门禁拦截(quarantined):与"失败即停"同语义——该章未走章后
                 # 抽取/摘要,后续章没有可靠的前情摘要可用,必须停下等人工处理。
                 if chapter.status == "quarantined":
@@ -243,7 +265,7 @@ async def generate_queue(
                     # remaining 从下一章起,不把本章塞回去重跑(否则"忽略放行后续跑又被拦"死循环)
                     finish_job(job_id, {
                         "completed": completed, "total": total,
-                        "stopped_at": n, "remaining": nums[i:],
+                        "stopped_at": n, "remaining": pending[i:],
                         "quarantined": True,
                         "error": (
                             f"第 {n} 章被一致性门禁拦截(quarantined):{desc}"
@@ -262,7 +284,7 @@ async def generate_queue(
                 # 402 欠费场景尤其重要——充值后点一下就接着写,不用手动重选区间。
                 finish_job(job_id, {
                     "completed": completed, "total": total,
-                    "stopped_at": n, "remaining": nums[i - 1:],
+                    "stopped_at": n, "remaining": pending[i - 1:],
                     "quarantined": False,
                     "error": (
                         f"第 {n} 章生成失败:{normalize_job_error(exc)[:500]}"
