@@ -95,7 +95,7 @@ export default function SeriesWorkspace({ sid, workspace = "anime" }: { sid: num
           setSelId(ep.id);
         }} />
         {episodes.length === 0 ? (
-          <EmptyState>还没有一集。可以自己写命题，也可以让 AI 先给你 5 个候选。</EmptyState>
+          <EmptyState variant="film">还没有一集。可以自己写命题，也可以让 AI 先给你 5 个候选。</EmptyState>
         ) : (
           episodes.map((ep) => (
             <div key={ep.id} className="sub-summary ep-row" onClick={() => setSelId(selId === ep.id ? null : ep.id)}>
@@ -187,7 +187,7 @@ function CastSection({ series, meta, onSaved }: {
         「复制定妆词」贴进文生图工具就能出这个角色的定妆照。
       </p>
       {cast.length === 0 ? (
-        <EmptyState>还没有卡司:点「AI 设计卡司」,或先把一句话设定改得更具体些。</EmptyState>
+        <EmptyState variant="film">还没有卡司:点「AI 设计卡司」,或先把一句话设定改得更具体些。</EmptyState>
       ) : (
         cast.map((c, i) => {
           // 定妆照提示词:画风锚 + 定妆 + 服装成套,贴进文生图即可出定妆照

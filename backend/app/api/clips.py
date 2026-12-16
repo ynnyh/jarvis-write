@@ -25,9 +25,19 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
-from sqlalchemy.orm.attributes import flag_modified
 
 from app import storage
+from app.api._shoot_common import (
+    RefLinkIn,
+    ShootUpdateIn,
+    clean_shoot_units,
+    delete_shoot_ref,
+    link_shoot_ref,
+    read_shoot_ref,
+    shoot_unit_from_chunk,
+    upload_shoot_ref,
+)
+from app.api.deps import get_project_or_404
 from app.auth import assert_project_owner, get_current_user
 from app.db.models import ClipShoot, MoodClip, Project, RenderTask
 from app.db.session import get_db
@@ -119,17 +129,6 @@ class FilmPromptIn(BaseModel):
     film_prompt: str = ""
 
 
-class ShootUpdateIn(BaseModel):
-    """出片工作台整卡更新:前端按段归并好后整卡回传(段数 ≤ 个位数,整卡写一次更安全)。"""
-    shoot: list[dict] = []
-
-
-class RefLinkIn(BaseModel):
-    """贴一张段参考图外链(生图站的图片地址,可能带时效签名)。"""
-    url: str = ""
-    note: str = ""
-
-
 def _get_clip(db: Session, clip_id: int) -> MoodClip:
     row = db.get(MoodClip, clip_id)
     if row is None:
@@ -138,27 +137,7 @@ def _get_clip(db: Session, clip_id: int) -> MoodClip:
     return row
 
 
-# ---- 出片工作台 ---------------------------------------------
-# 状态存 ClipShoot.shoot(按段 index → {ref_images, done, result_link, note}),与手卡的
-# clip.chunks 是两份独立数据:手卡重算切段后前端按 index 归并,不再持有的段忽略、新段无状态。
-
-def _shoot_unit(chunk: dict) -> dict:
-    """从手卡的一个切段块派生「空段」出片单元:只带元信息,出片状态清零。"""
-    return {
-        "index": int(chunk.get("index", 0) or 0),
-        "start_s": int(chunk.get("start_s", 0) or 0),
-        "end_s": int(chunk.get("end_s", 0) or 0),
-        "duration_s": int(chunk.get("duration_s", 0) or 0),
-        "over_limit": bool(chunk.get("over_limit")),
-        "subtitle": str(chunk.get("subtitle") or ""),
-        "shot_seqs": list(chunk.get("shot_seqs") or []),
-        "scenes": list(chunk.get("scenes") or []),
-        "ref_images": [],
-        "done": False,
-        "result_link": "",
-        "note": "",
-    }
-
+# ---- 出片工作台(公共归一化/上传/读删走 api/_shoot_common.py) -----------------
 
 def _get_shoot_row(db: Session, clip_id: int) -> ClipShoot:
     """取该短片的出片工作台;没有就在第一次访问时按选定手卡的切段自动建盘。
@@ -174,82 +153,12 @@ def _get_shoot_row(db: Session, clip_id: int) -> ClipShoot:
     row = ClipShoot(
         user_id=clip_row.user_id,
         clip_id=clip_id,
-        shoot=[_shoot_unit(c) for c in chunks],
+        shoot=[shoot_unit_from_chunk(c) for c in chunks],
     )
     db.add(row)
     db.commit()
     db.refresh(row)
     return row
-
-
-def _find_shoot_unit(shoot: list | None, index: int) -> dict:
-    """按段号找单元;找不到说明手卡已重排,让前端重新打开工作台归并。"""
-    for unit in shoot or []:
-        if isinstance(unit, dict) and int(unit.get("index", -1) or -1) == index:
-            return unit
-    raise HTTPException(
-        status_code=404,
-        detail="这个段没在工作台里,刷新一下让工作台跟新手卡对齐。",
-    )
-
-
-def _is_owned_clip_rel(clip_id: int, rel: str) -> bool:
-    """校验上传参考图路径归属当前短片目录,阻断客户端注入他人路径越权读/删。"""
-    prefix = f"clips/{int(clip_id)}/"
-    if not rel.startswith(prefix):
-        return False
-    try:
-        storage.resolve(rel)
-    except storage.UploadError:
-        return False
-    return True
-
-
-def _clean_refs(refs, clip_id: int) -> list[dict]:
-    """整卡回传时收敛 ref_images:只留合法形态;upload 路径强制校验归属本 clip 目录。"""
-    out: list[dict] = []
-    for r in refs or []:
-        if not isinstance(r, dict):
-            continue
-        kind = r.get("kind")
-        src = str(r.get("src") or "")
-        if kind == "upload":
-            if not _is_owned_clip_rel(clip_id, src):
-                continue
-        elif kind == "url":
-            if not src.startswith(("http://", "https://")):
-                continue
-        else:
-            continue
-        out.append({"kind": kind, "src": src, "note": clip(r.get("note"), 100)})
-    return out
-
-
-def _clean_shoot(units, clip_id: int) -> list[dict]:
-    """整卡回传时归一化:收敛字段类型与长度,不信任客户端塞过来的任意结构。"""
-    cleaned: list[dict] = []
-    for u in units or []:
-        if not isinstance(u, dict):
-            continue
-        try:
-            index = int(u.get("index", 0) or 0)
-        except (TypeError, ValueError):  # 下标非数字:该条不入清单,不影响其余条目
-            continue
-        cleaned.append({
-            "index": index,
-            "start_s": int(u.get("start_s", 0) or 0),
-            "end_s": int(u.get("end_s", 0) or 0),
-            "duration_s": int(u.get("duration_s", 0) or 0),
-            "over_limit": bool(u.get("over_limit")),
-            "subtitle": str(u.get("subtitle") or ""),
-            "shot_seqs": list(u.get("shot_seqs") or []),
-            "scenes": list(u.get("scenes") or []),
-            "ref_images": _clean_refs(u.get("ref_images"), clip_id),
-            "done": bool(u.get("done")),
-            "result_link": clip(u.get("result_link"), 500),
-            "note": clip(u.get("note"), 500),
-        })
-    return cleaned
 
 
 def _validate_common(
@@ -352,10 +261,7 @@ async def create_clip(body: ClipCreateIn, db: Session = Depends(get_db)):
         derived=body.source_project_id is not None,
     )
     if body.source_project_id is not None:
-        project = db.get(Project, body.source_project_id)
-        if project is None:
-            raise HTTPException(status_code=404, detail="项目不存在")
-        assert_project_owner(project)
+        get_project_or_404(db, body.source_project_id)
     row = MoodClip(
         user_id=current_user_id.get(),
         source_project_id=body.source_project_id,
@@ -520,7 +426,7 @@ async def save_clip_card(clip_id: int, body: ClipCardIn, db: Session = Depends(g
         from app.engines.clips.batch import _novel_context
 
         project = db.get(Project, row.source_project_id)
-        if project is not None:
+        if project is not None and project.deleted_at is None:
             excerpts, _ = _novel_context(db, project)
     saved = _build_candidate(
         take,
@@ -617,7 +523,7 @@ async def update_shoot(clip_id: int, body: ShootUpdateIn, db: Session = Depends(
     """整卡更新:勾完成/回填成品链接/写备注/同步外链参考图,前端归并好后整卡回传。"""
     _get_clip(db, clip_id)
     row = _get_shoot_row(db, clip_id)
-    row.shoot = _clean_shoot(body.shoot, clip_id)
+    row.shoot = clean_shoot_units(body.shoot, "clips", clip_id)
     db.commit()
     return {"shoot": row.shoot}
 
@@ -630,25 +536,12 @@ async def upload_shoot_reference(
     """给一段传一张参考图(人物定妆/关键帧实拍,minimax 生视频时丢给它当锚)。"""
     _get_clip(db, clip_id)
     row = _get_shoot_row(db, clip_id)
-    unit = _find_shoot_unit(row.shoot, index)
-    if len(unit["ref_images"]) >= storage.MAX_REFS_PER_SEGMENT:
-        raise HTTPException(
-            status_code=400,
-            detail=f"每段最多 {storage.MAX_REFS_PER_SEGMENT} 张参考图,先删掉一张再传。",
-        )
     data = await file.read(storage.MAX_IMAGE_BYTES + 1)
-    try:
-        rel = storage.save_clip_ref(clip_id, index, data, len(unit["ref_images"]))
-    except storage.UploadError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
-    unit["ref_images"] = unit["ref_images"] + [
-        {"kind": "upload", "src": rel, "note": clip(note, 100)}
-    ]
-    # 原地改了 shoot 里的嵌套结构,SQLAlchemy 的 JSON 列不会自动标记 dirty,
-    # 不手动 flag_modified 的话 commit 不落盘(整卡 PUT 是整体赋值所以没事)。
-    flag_modified(row, "shoot")
-    db.commit()
-    return {"shoot": row.shoot}
+    shoot = upload_shoot_ref(
+        db, row, index, data, note,
+        lambda seg_idx, raw, seq: storage.save_clip_ref(clip_id, seg_idx, raw, seq),
+    )
+    return {"shoot": shoot}
 
 
 @router.post("/{clip_id}/shoot/{index}/reference/link")
@@ -658,21 +551,7 @@ async def link_shoot_reference(
     """给一段贴一张参考图外链(生图站地址;带时效签名会失效,前端要提示建议下载后上传)。"""
     _get_clip(db, clip_id)
     row = _get_shoot_row(db, clip_id)
-    unit = _find_shoot_unit(row.shoot, index)
-    if len(unit["ref_images"]) >= storage.MAX_REFS_PER_SEGMENT:
-        raise HTTPException(
-            status_code=400,
-            detail=f"每段最多 {storage.MAX_REFS_PER_SEGMENT} 张参考图,先删掉一张再贴。",
-        )
-    url = clip(body.url, 500)
-    if not url.startswith(("http://", "https://")):
-        raise HTTPException(status_code=400, detail="请填 http/https 开头的图片地址。")
-    unit["ref_images"] = unit["ref_images"] + [
-        {"kind": "url", "src": url, "note": clip(body.note, 100)}
-    ]
-    flag_modified(row, "shoot")
-    db.commit()
-    return {"shoot": row.shoot}
+    return {"shoot": link_shoot_ref(db, row, index, body.url, body.note)}
 
 
 @router.delete("/{clip_id}/shoot/{index}/reference/{img_index}")
@@ -682,16 +561,7 @@ async def delete_shoot_reference(
     """删一段的一张参考图(上传的连文件一起删)。"""
     _get_clip(db, clip_id)
     row = _get_shoot_row(db, clip_id)
-    unit = _find_shoot_unit(row.shoot, index)
-    refs = unit["ref_images"]
-    if not 0 <= img_index < len(refs):
-        raise HTTPException(status_code=404, detail="这张参考图不存在。")
-    gone = refs.pop(img_index)
-    if gone["kind"] == "upload" and _is_owned_clip_rel(clip_id, str(gone.get("src") or "")):
-        storage.delete(gone["src"])
-    flag_modified(row, "shoot")
-    db.commit()
-    return {"shoot": row.shoot}
+    return {"shoot": delete_shoot_ref(db, row, index, img_index, "clips", clip_id)}
 
 
 @router.get("/{clip_id}/shoot/{index}/reference/{img_index}")
@@ -701,19 +571,4 @@ async def read_shoot_reference(
     """读一段上传的参考图(走鉴权;上传目录不挂静态服务,<img> 由前端转 blob 显示)。"""
     _get_clip(db, clip_id)
     row = _get_shoot_row(db, clip_id)
-    unit = _find_shoot_unit(row.shoot, index)
-    refs = unit["ref_images"]
-    if not 0 <= img_index < len(refs) or refs[img_index]["kind"] != "upload":
-        raise HTTPException(status_code=404, detail="这张参考图不存在。")
-    rel = str(refs[img_index].get("src") or "")
-    if not _is_owned_clip_rel(clip_id, rel):
-        raise HTTPException(status_code=404, detail="这张参考图不存在。")
-    try:
-        path = storage.resolve(rel)
-    except storage.UploadError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
-    if not path.is_file():
-        raise HTTPException(status_code=404, detail="参考图文件已丢失。")
-    return Response(
-        content=path.read_bytes(), media_type=storage.content_type_of(rel)
-    )
+    return read_shoot_ref(row, index, img_index, "clips", clip_id)

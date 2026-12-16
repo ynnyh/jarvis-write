@@ -59,10 +59,10 @@ async def export_project_endpoint(
 
     不包含:用户信息、LLM key、其他工坊数据。
     """
-    # 归属校验
-    project = db.get(Project, project_id)
-    if project is None or project.user_id != current_user.id:
-        raise HTTPException(status_code=404, detail="项目不存在")
+    # 归属与软删统一校验
+    from app.api.deps import get_project_or_404
+
+    project = get_project_or_404(db, project_id)
 
     try:
         json_str = export_project_to_json(db, project_id)

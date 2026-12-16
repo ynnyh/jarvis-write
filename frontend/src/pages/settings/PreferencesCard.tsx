@@ -1,8 +1,8 @@
 // 偏好卡:外观(全端生效)+ 启动自动检查更新 / 关闭进托盘(仅桌面)。拆自 SettingsPage.tsx。
 // 外观选择全端生效(写 localStorage 并即改 <html data-theme>);
 // 自动更新 / 关闭进托盘开关仅桌面有意义(网页随访问自动最新、没有窗口 X),非桌面不渲染。
-import { useState } from "react";
-import { getThemePref, setThemePref, ThemePref } from "../../theme";
+import { useEffect, useState } from "react";
+import { getThemePref, setThemePref, subscribeTheme, ThemePref } from "../../theme";
 import { getCloseToTrayPref, setCloseToTrayPref } from "../../ui/CloseGuard";
 import { isDesktop } from "../../desktop";
 
@@ -22,6 +22,9 @@ export function PreferencesCard() {
   const [theme, setTheme] = useState<ThemePref>(getThemePref);
   const [autoCheck, setAutoCheck] = useState(getAutoCheck());
   const [closeToTray, setCloseToTray] = useState(getCloseToTrayPref());
+
+  // 侧栏快捷切主题时同步刷新高亮态
+  useEffect(() => subscribeTheme((next) => setTheme(next)), []);
 
   function pickTheme(v: ThemePref) {
     setThemePref(v);

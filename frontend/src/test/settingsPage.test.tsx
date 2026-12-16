@@ -18,6 +18,7 @@ vi.mock("../pages/settings/ProvidersCard", () => ({ ProvidersCard: () => <div>PR
 vi.mock("../pages/settings/UsageCard", () => ({ UsageCard: () => <div>USAGE</div> }));
 vi.mock("../pages/settings/RenderCard", () => ({ RenderCard: () => <div>RENDER</div> }));
 vi.mock("../pages/settings/SkillPacksCard", () => ({ SkillPacksCard: () => <div>SKILLS</div> }));
+vi.mock("../pages/settings/EvolutionCard", () => ({ EvolutionCard: () => <div>EVOLUTION</div> }));
 vi.mock("../pages/settings/PreferencesCard", () => ({ PreferencesCard: () => <div>PREFS</div> }));
 
 function renderPage() {
@@ -58,5 +59,18 @@ describe("SettingsPage", () => {
 
     fireEvent.click(docs);
     expect(api.openLink).toHaveBeenCalledWith(expect.stringContaining("/docs"));
+  });
+
+  it("支持按分组筛选设置卡片", () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("tab", { name: "模型与出片" }));
+    expect(screen.getByText("PROVIDERS")).toBeTruthy();
+    expect(screen.getByText("RENDER")).toBeTruthy();
+    expect(screen.queryByText("ABOUT")).toBeNull();
+    expect(screen.queryByText("PREFS")).toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: "全部" }));
+    expect(screen.getByText("ABOUT")).toBeTruthy();
+    expect(screen.getByText("EVOLUTION")).toBeTruthy();
   });
 });

@@ -125,7 +125,7 @@ export default function ShootWorkbench({ wishId, card, onProgress }: {
       {units === null ? (
         <p className="muted">加载出片盘…</p>
       ) : units.length === 0 ? (
-        <EmptyState>还没有可出片的切段——先「三选一」选定本子并让手卡就绪。</EmptyState>
+        <EmptyState variant="film">还没有可出片的切段——先「三选一」选定本子并让手卡就绪。</EmptyState>
       ) : (
         <>
           <div className="gen-progress" style={{ marginBottom: 12 }}>

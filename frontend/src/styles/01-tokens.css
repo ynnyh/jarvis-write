@@ -100,9 +100,15 @@
   --ctl-r: 10px;
   --ctl-inset: inset 0 1px 2px rgba(43, 42, 38, 0.04);
 
-  /* 层级 */
+  /* 层级(统一管理浮层堆叠顺序,避免各文件散落魔法数字) */
   --z-topbar: 10;
   --z-reader: 60;
+  --z-drawer: 70;
+  --z-dock: 450;
+  --z-task-drawer: 500;
+  --z-dialog: 900;
+  --z-cmdk: 950;
+  --z-toast: 1000;
 }
 
 /* ---------- 暗色主题:整组覆写令牌 ----------

@@ -7,9 +7,11 @@
 // 2026-09-11 导航归组:此前 8 个一级入口平铺,小说主线被稀释得没分量(用户拍板)。
 // 改为「主线独占 + 创作辅助/制片工坊两组折叠」——只动导航壳,不动路由/数据/管线;
 // 制片各线仍各自独立工坊(管线差异大,合并等改编主线启动时按「项目中心+产出视图」再做)。
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { api, Me } from "../api";
+import { getThemePref, resolveTheme, setThemePref, subscribeTheme, ThemePref } from "../theme";
+import BrandMark from "./BrandMark";
 import { TaskCenterBadge } from "./TaskCenter";
 
 const GH_URL = "https://github.com/ynnyh/jarvis-write";
@@ -105,11 +107,29 @@ export default function Sidebar({ me, isLocal, hasLock, tokens, compact = false,
   onLock: () => void;
   onLogout: () => void;
 }) {
+  // 明暗快捷切换:让深夜码字不必钻进设置页最底部
+  const [themePref, setLocalTheme] = useState<ThemePref>(getThemePref);
+  useEffect(() => subscribeTheme((next) => setLocalTheme(next)), []);
+  const darkNow = resolveTheme(themePref) === "dark";
+  function toggleTheme() {
+    setThemePref(darkNow ? "light" : "dark");
+  }
+
   return (
     <>
       <div className="side-head-row">
         <Link to="/" className="side-brand" title={compact ? "藏山 · 我的小说" : undefined}>
-          {compact ? <>藏</> : <>藏<span>山</span><small>AI 长篇小说工作台</small></>}
+          {compact ? (
+            <BrandMark size={28} />
+          ) : (
+            <span className="side-brand-row">
+              <BrandMark size={26} />
+              <span className="side-brand-text">
+                藏<span>山</span>
+                <small>AI 长篇小说工作台</small>
+              </span>
+            </span>
+          )}
         </Link>
         {onToggleCompact && (
           <button
@@ -143,12 +163,34 @@ export default function Sidebar({ me, isLocal, hasLock, tokens, compact = false,
       {/* 任务中心常驻:后台在跑的任务(连写/出片)随时可回来看进度 */}
       {!compact && <div className="side-tasks"><TaskCenterBadge /></div>}
 
-      {!compact && (
+      {compact ? (
+        <div className="side-foot-compact">
+          <button
+            type="button"
+            className="side-compact-btn"
+            title={darkNow ? "切换为浅色宣纸主题" : "切换为深夜暗色主题"}
+            aria-label={darkNow ? "切换为浅色主题" : "切换为深色主题"}
+            onClick={toggleTheme}
+          >
+            {darkNow ? "☀" : "☾"}
+          </button>
+        </div>
+      ) : (
         <div className="side-foot">
           {tokens && <div className="side-usage" title="累计 LLM 用量">{tokens}</div>}
-          {isLocal && hasLock && (
-            <button className="side-mini" title="立即锁定,需输入密码才能重新进入" onClick={onLock}>🔒 锁定</button>
-          )}
+          <div className="side-foot-row">
+            <button
+              type="button"
+              className="side-mini"
+              title={darkNow ? "切换为浅色宣纸主题" : "切换为深夜暗色主题"}
+              onClick={toggleTheme}
+            >
+              {darkNow ? "☀ 浅色模式" : "☾ 深色模式"}
+            </button>
+            {isLocal && hasLock && (
+              <button type="button" className="side-mini" title="立即锁定,需输入密码才能重新进入" onClick={onLock}>🔒 锁定</button>
+            )}
+          </div>
           {/* 桌面单机:GitHub 经后端 open-link 交系统浏览器(WebView2 不开新标签页) */}
           <a className="side-mini" href={GH_URL}
             onClick={(e) => {
@@ -159,7 +201,7 @@ export default function Sidebar({ me, isLocal, hasLock, tokens, compact = false,
           {!isLocal && (
             <>
               <span className="side-user" title={me.is_admin ? "管理员" : "用户"}>{me.username}</span>
-              <button className="side-mini" onClick={onLogout}>退出</button>
+              <button type="button" className="side-mini" onClick={onLogout}>退出</button>
             </>
           )}
         </div>

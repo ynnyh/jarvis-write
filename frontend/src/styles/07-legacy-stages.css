@@ -80,7 +80,7 @@
   gap: 8px;
   width: 340px;
   max-width: calc(100vw - 32px);
-  z-index: 1000;
+  z-index: var(--z-toast);
   list-style: none;
   margin: 0; padding: 0;
 }
@@ -114,7 +114,7 @@
 .dlg-overlay {
   position: fixed; inset: 0;
   background: var(--overlay-bg);
-  z-index: 900;
+  z-index: var(--z-dialog);
 }
 .dlg-content {
   position: fixed;
@@ -126,7 +126,7 @@
   padding: 22px 24px;
   width: 420px;
   max-width: calc(100vw - 40px);
-  z-index: 901;
+  z-index: calc(var(--z-dialog) + 1);
 }
 .dlg-title { font-size: var(--fs-lg); font-weight: 600; margin: 0; }
 .dlg-body { color: var(--text-2); font-size: var(--fs-sm); margin: 10px 0 0; }
@@ -168,7 +168,7 @@
   border: 1px solid var(--line-strong);
   border-radius: var(--r-md);
   box-shadow: var(--shadow-lg);
-  z-index: 500;
+  z-index: var(--z-task-drawer);
   padding: 6px;
   max-height: 60vh;
   overflow-y: auto;
@@ -190,7 +190,7 @@
 .tc-item.error .tc-stage { color: var(--err); }
 
 /* 点击空白收起的透明背板(触屏没有 mouseleave,靠它关抽屉) */
-.tc-backdrop { position: fixed; inset: 0; z-index: 400; background: transparent; }
+.tc-backdrop { position: fixed; inset: 0; z-index: calc(var(--z-dock) - 50); background: transparent; }
 
 /* 抽屉里的「看正文」:把实时正文窗切到该任务 */
 .tc-live-btn {
@@ -213,7 +213,7 @@
   border: 1px solid var(--line-strong);
   border-radius: var(--r-md);
   box-shadow: var(--shadow-lg);
-  z-index: 450;                /* 低于任务中心抽屉(500),高于正文区 */
+  z-index: var(--z-dock);      /* 低于任务中心抽屉,高于正文区 */
   display: flex; flex-direction: column;
   overflow: hidden;
 }

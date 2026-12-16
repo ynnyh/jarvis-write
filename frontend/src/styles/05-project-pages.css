@@ -110,19 +110,10 @@ button.proj-todo {
 .proj-more-menu button.danger { color: var(--err); }
 .dlg-scroll { width: min(640px, calc(100vw - 32px)); max-height: 85vh; overflow-y: auto; }
 
-/* 书架骨架屏(shimmer) */
+/* 书架骨架屏(shimmer 基类收敛在 02-base.css) */
 .proj-card-skel { pointer-events: none; }
-.skel-box, .skel-line {
-  background: linear-gradient(90deg, var(--surface-2) 25%, var(--line) 50%, var(--surface-2) 75%);
-  background-size: 200% 100%;
-  animation: skel-shimmer 1.4s infinite linear;
-  border-radius: var(--r-sm);
-}
-.skel-line { height: 14px; margin: 4px 0; }
-.skel-w40 { width: 40%; }
-.skel-w60 { width: 60%; }
-.skel-w90 { width: 90%; }
-@keyframes skel-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.proj-card-skel .skel-box { height: auto; }
+.proj-card-skel .skel-line { height: 14px; margin: 4px 0; }
 
 /* ---------- 项目工作台:统计条 + 分步导航 ---------- */
 .stat-strip { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; }
@@ -556,6 +547,30 @@ button.head { height: auto; margin-left: 0; padding: 0; border: 0; background: n
 .ov-fs-bar.paid_off { background: var(--ok); }
 .ov-fs-bar.abandoned { background: var(--text-3); }
 .ov-fs-bar.overdue { background: var(--err); }
+
+/* 状态时间线分层车道:同一角色同时段多条事实垂直分行,不重叠遮挡 */
+.ov-fs-row-top { align-items: flex-start; }
+.ov-fs-row-top .ov-fs-label { padding-top: 3px; }
+button.tl-bar {
+  border: none; padding: 0 5px; margin-left: 0;
+  display: flex; align-items: center; overflow: hidden;
+  color: var(--on-brand); opacity: 0.9;
+  transition: opacity 0.12s, box-shadow 0.12s;
+}
+button.tl-bar:hover:not(:disabled) { opacity: 1; }
+button.tl-bar.is-picked { opacity: 1; box-shadow: 0 0 0 2px var(--gold); z-index: 2; }
+.tl-bar-txt {
+  font-size: 10px; line-height: 1;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.tl-detail {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: var(--sp-3); flex-wrap: wrap;
+  padding: 10px 12px; border-radius: var(--r-md);
+  background: var(--surface-2); border: 1px solid var(--brand-line);
+}
+.tl-detail-main { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1; min-width: 0; }
+.tl-detail-text { flex: 1 0 100%; font-size: var(--fs-sm); color: var(--text); line-height: 1.6; }
 
 /* 伏笔时间线窄屏自适应:取消最小宽度,标签收窄,区间条按百分比压缩 */
 @media (max-width: 640px) {

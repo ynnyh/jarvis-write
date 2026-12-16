@@ -201,11 +201,17 @@ export function EpisodeDetail({ pid, eid, hasStyle, ratio, renderMode, onEpisode
             ].filter(([, v]) => !!v) as [string, string][];
             if (!items.length) return null;
             return (
-              <div className="pref-quick mb-2" data-testid="payoff-map">
-                <span className="pref-label">爽点地图<small>本集节奏对账</small></span>
-                <div className="title-chips">
+              <div className="payoff-map mb-2" data-testid="payoff-map">
+                <div className="payoff-map-head">
+                  <b>爽点地图</b>
+                  <span className="muted">本集节奏对账</span>
+                </div>
+                <div className="payoff-grid">
                   {items.map(([k, v]) => (
-                    <span key={k} className="title-chip on" title={v}><b>{k}</b>{v}</span>
+                    <div key={k} className="payoff-item">
+                      <span className="payoff-k">{k}</span>
+                      <span className="payoff-v">{v}</span>
+                    </div>
                   ))}
                 </div>
               </div>

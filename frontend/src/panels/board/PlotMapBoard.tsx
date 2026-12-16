@@ -146,7 +146,7 @@ export default function PlotMapBoard({ pid, onGotoChapter }: {
           <div className="plotmap-fs">
             <div className="dossier-block-title mt-2">
               人物在场带
-              <span className="muted"> · 亮格=出场,星=首秀,黑点=最近一场;黄行=线没收人先丢,该安排了</span>
+              <span className="muted"> · 绿格=出场, 金圆=首秀, 深格=最近一场; 黄行=线没收人先丢, 该安排了</span>
             </div>
             {presence.map(({ card, app, first, last, missing }) => (
               <div className={"plotmap-fs-row" + (missing ? " missing" : "")}
@@ -168,6 +168,7 @@ export default function PlotMapBoard({ pid, onGotoChapter }: {
                           c.chapter_number === first ? "debut" : "",
                           c.chapter_number === last && app.length > 1 ? "latest" : "",
                         ].join(" ")}
+                        onClick={() => onGotoChapter?.(c.chapter_number)}
                         title={`${card.name} · 第${c.chapter_number}章`} />
                     );
                   })}

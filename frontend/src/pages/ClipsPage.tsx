@@ -88,6 +88,11 @@ export function ClipsList({ projectId, mode = "mood" }: { projectId: number | nu
   }
 
   const dirInfo = (meta?.directions ?? []).find((d) => d.key === direction);
+  const customSteeringCount =
+    (dialogueStyle !== "auto" ? 1 : 0) +
+    (pacing !== "auto" ? 1 : 0) +
+    (intensity !== "auto" ? 1 : 0) +
+    (styleHints.trim() ? 1 : 0);
 
   return (
     <>
@@ -203,20 +208,30 @@ export function ClipsList({ projectId, mode = "mood" }: { projectId: number | nu
             </div>
             {dirInfo?.tip && <div className="warn-tip">⚠ {dirInfo.tip}</div>}
           </div>
-          <SteeringChips label="台词风格" options={meta?.dialogue_styles ?? [{ key: "auto", label: "AI 定" }]}
-            value={dialogueStyle} onChange={setDialogueStyle} />
-          <SteeringChips label="节奏" options={meta?.pacings ?? [{ key: "auto", label: "AI 定" }]}
-            value={pacing} onChange={setPacing} />
-          <SteeringChips label="情绪浓度" options={meta?.intensities ?? [{ key: "auto", label: "AI 定" }]}
-            value={intensity} onChange={setIntensity} />
-          <div className="field field-full">
-            <label className="fl" htmlFor="clip-hints">
-              氛围关键词<span className="hint">可选,并进画风卡;如「雨夜便利店、暖光、旧磁带」</span>
-            </label>
-            <input id="clip-hints" value={styleHints} maxLength={80}
-              onChange={(e) => setStyleHints(e.target.value)}
-              placeholder="不填则 AI 按命题自定氛围" />
-          </div>
+          <details className="field field-full clip-advanced">
+            <summary className="clip-advanced-sum">
+              <span>高级创作选项（台词风格 / 节奏 / 情绪浓度 / 氛围关键词）</span>
+              <span className="badge mute">
+                {customSteeringCount > 0 ? `已自定义 ${customSteeringCount} 项` : "默认全部 AI 定"}
+              </span>
+            </summary>
+            <div className="clip-advanced-body form-grid">
+              <SteeringChips label="台词风格" options={meta?.dialogue_styles ?? [{ key: "auto", label: "AI 定" }]}
+                value={dialogueStyle} onChange={setDialogueStyle} />
+              <SteeringChips label="节奏" options={meta?.pacings ?? [{ key: "auto", label: "AI 定" }]}
+                value={pacing} onChange={setPacing} />
+              <SteeringChips label="情绪浓度" options={meta?.intensities ?? [{ key: "auto", label: "AI 定" }]}
+                value={intensity} onChange={setIntensity} />
+              <div className="field field-full">
+                <label className="fl" htmlFor="clip-hints">
+                  氛围关键词<span className="hint">可选,并进画风卡;如「雨夜便利店、暖光、旧磁带」</span>
+                </label>
+                <input id="clip-hints" value={styleHints} maxLength={80}
+                  onChange={(e) => setStyleHints(e.target.value)}
+                  placeholder="不填则 AI 按命题自定氛围" />
+              </div>
+            </div>
+          </details>
           {!isFree && (
             <div className="field field-full">
               <label className="fl" htmlFor="clip-inspire">
@@ -239,7 +254,7 @@ export function ClipsList({ projectId, mode = "mood" }: { projectId: number | nu
       </section>
 
       {rows === null ? <p className="muted">加载中…</p> : rows.length === 0 ? (
-        <EmptyState>{novelMode ? "这本书还没有投流短视频——上面建一个。" : isPlay ? "还没有灵感片。选个玩法试试,三十秒出三个本子。" : isFree ? "还没有故事片。把你的点子粘进上面的大框,三十秒出三个本子。" : "还没有短片。选个主题试试,三十秒出三个本子。"}</EmptyState>
+        <EmptyState variant="film">{novelMode ? "这本书还没有投流短视频——上面建一个。" : isPlay ? "还没有灵感片。选个玩法试试,三十秒出三个本子。" : isFree ? "还没有故事片。把你的点子粘进上面的大框,三十秒出三个本子。" : "还没有短片。选个主题试试,三十秒出三个本子。"}</EmptyState>
       ) : rows.map((r) => (
         <div key={r.id} className="sub-summary ep-row"
           onClick={() => nav(`/${base}/${r.id}`, { state: { backTo } })}>

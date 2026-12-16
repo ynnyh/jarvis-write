@@ -3,6 +3,7 @@
 // 数据全在服务端接口里,本页零敏感信息;链接可被作者撤销。
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
+import { ArticleSkeleton } from "../ui/Skeleton";
 
 interface PubChapter { number: number; title?: string; content: string }
 interface PubShare {
@@ -42,7 +43,7 @@ export default function SharePage() {
     );
   }
   if (!data) {
-    return <div className="pub-wrap"><div className="muted pub-loading">加载中…</div></div>;
+    return <div className="pub-wrap pub-paper"><ArticleSkeleton label="加载中…" /></div>;
   }
 
   const ch = data.chapters[cur] ?? data.chapters[0];

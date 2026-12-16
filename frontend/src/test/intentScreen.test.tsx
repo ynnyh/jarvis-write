@@ -169,4 +169,17 @@ describe("IntentScreen 整卡重出", () => {
     fireEvent.blur(flavor);
     expect(flavor).toHaveValue("冷硬\n市井\n黑色幽默");
   });
+
+  it("数组字段支持 Tag Chip 快捷移除与回车新增", async () => {
+    renderScreen();
+    await screen.findByText("AI 听到的是这个吗?");
+    // 移除既有「冷硬」chip
+    fireEvent.click(screen.getByRole("button", { name: "移除 冷硬" }));
+    expect(screen.getByLabelText(/味道/)).toHaveValue("市井");
+    // 通过快捷输入框回车添加新条目
+    const add = screen.getByPlaceholderText("+ 添加味道（回车）");
+    fireEvent.change(add, { target: { value: "烟火气" } });
+    fireEvent.keyDown(add, { key: "Enter" });
+    expect(screen.getByLabelText(/味道/)).toHaveValue("市井\n烟火气");
+  });
 });

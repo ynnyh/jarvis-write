@@ -2,6 +2,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.api.deps import get_project_or_404
 from app.auth import assert_project_owner, get_current_user
 from app.db.models import AnimeEpisode, AnimeSeries, Project
 from app.db.session import get_db
@@ -13,14 +14,16 @@ router = APIRouter(prefix="/api/creative", tags=["creative"], dependencies=[Depe
 
 
 def _owner(db: Session, scope: str, target_id: int):
-    model = {"project": Project, "anime": AnimeSeries, "original": AnimeSeries}.get(scope)
+    if scope == "project":
+        return get_project_or_404(db, target_id)
+    model = {"anime": AnimeSeries, "original": AnimeSeries}.get(scope)
     if model is None:
         raise HTTPException(404, "创作入口不存在")
     row = db.get(model, target_id)
     if row is None:
         raise HTTPException(404, "作品不存在")
     assert_project_owner(row)
-    if scope in ("anime", "original") and row.workspace != scope:
+    if row.workspace != scope:
         raise HTTPException(404, "作品不属于当前工作区")
     return row
 

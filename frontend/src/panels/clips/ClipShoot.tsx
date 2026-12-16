@@ -95,7 +95,7 @@ function SegmentRender({ clipId, unit, configured, onAdopted }: {
         </button>
       </div>
       {configured === false ? (
-        <EmptyState>
+        <EmptyState variant="film">
           还没配置出片引擎:先到 <Link to="/settings">设置 → 出片引擎</Link> 填 autodl.art
           的令牌(费用约 ¥0.02/秒),回来这里点「出片」就行。
         </EmptyState>
@@ -264,7 +264,7 @@ export default function ShootWorkbench({ clipId, card, onProgress }: {
       {units === null ? (
         <p className="muted">加载出片盘…</p>
       ) : units.length === 0 ? (
-        <EmptyState>还没有可出片的切段——先「三选一」选定本子并让手卡就绪。</EmptyState>
+        <EmptyState variant="film">还没有可出片的切段——先「三选一」选定本子并让手卡就绪。</EmptyState>
       ) : (
         <>
           <div className="gen-progress" style={{ marginBottom: 12 }}>

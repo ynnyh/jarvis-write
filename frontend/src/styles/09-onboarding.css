@@ -269,6 +269,34 @@
 .intent-uncertain .title-chips { margin-top: 4px; }
 .intent-uncertain .field-note { color: var(--text-2); }
 
+/* 理解卡数组字段 Tag Chip 托盘:可视化展示当前约束条目,支持点 × 删除与行内回车追加 */
+.intent-chip-tray {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  padding: 6px 8px; margin-bottom: 6px;
+  border: 1px solid var(--line); border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+.intent-chip-item {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 8px; border-radius: var(--r-full);
+  background: var(--surface); border: 1px solid var(--brand-line);
+  color: var(--text); font-size: var(--fs-xs); line-height: 1.5;
+}
+.intent-chip-x {
+  width: 18px; height: 18px; padding: 0; margin-left: 0;
+  border: none; border-radius: 50%; background: transparent;
+  color: var(--text-3); font-size: 13px; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.intent-chip-x:hover:not(:disabled) { background: var(--err-weak); color: var(--err); }
+.intent-chip-add {
+  flex: 1 1 130px; min-width: 110px;
+  height: 26px; padding: 2px 6px;
+  border: none; background: transparent; box-shadow: none;
+  font-size: var(--fs-xs); color: var(--text);
+}
+.intent-chip-add:focus { outline: none; background: var(--surface); border-radius: var(--r-sm); }
+
 /* 三问降级为可选工具(不再是关卡):收起的 details 长得像一条工具入口 */
 .intent-tools { margin-top: var(--sp-3); border-top: 1px dashed var(--line); padding-top: var(--sp-2); }
 .intent-tools > summary {

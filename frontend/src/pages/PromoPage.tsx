@@ -126,7 +126,7 @@ function PromoList({ meta }: { meta: { angles: PromoAngle[]; directions: PromoDi
       </div>
 
       {plans === null ? <p className="muted">加载中…</p> : plans.length === 0 ? (
-        <EmptyState>还没有企划。上面建一个——90 秒城市宣传片的完整拍摄手册,从研讨到切段不到十分钟。</EmptyState>
+        <EmptyState variant="film">还没有企划。上面建一个——90 秒城市宣传片的完整拍摄手册,从研讨到切段不到十分钟。</EmptyState>
       ) : plans.map((p) => (
         <div key={p.id} className="sub-summary ep-row" onClick={() => nav(`/promo/${p.id}`)}>
           <div className="card-head mb-2">

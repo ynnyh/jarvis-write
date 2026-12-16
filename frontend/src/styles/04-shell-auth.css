@@ -32,7 +32,7 @@
 /* 移动端 ☰ 抽屉形态(同一份 Sidebar):盖在内容上,点遮罩关闭;顶条已有任务中心,抽屉内隐藏防重复 */
 .app-side-drawer {
   position: fixed; inset: 0 auto 0 0; width: min(84vw, 300px);
-  z-index: 71; box-shadow: var(--shadow-lg);
+  z-index: calc(var(--z-drawer) + 1); box-shadow: var(--shadow-lg);
   animation: m-slide-in 0.18s ease-out;
 }
 .app-side-drawer .side-tasks { display: none; }
@@ -43,8 +43,11 @@
   font-weight: 700; font-size: var(--fs-lg); color: var(--text); letter-spacing: -0.01em;
   text-decoration: none;
 }
+.side-brand-row { display: inline-flex; align-items: center; gap: 9px; }
+.side-brand-text { display: block; line-height: 1.15; color: var(--text); }
+.m-brand-link { display: inline-flex; align-items: center; gap: 8px; padding: 0; color: var(--text); }
 .side-brand:hover { text-decoration: none; }
-.side-brand span { color: var(--brand); }
+.side-brand-text > span, .m-brand-link > span > span { color: var(--brand); }
 .side-brand small { display: block; margin-top: 2px; font-size: var(--fs-xs); font-weight: 400; color: var(--text-3); }
 .side-nav { display: flex; flex-direction: column; gap: 2px; }
 .side-link {
@@ -80,6 +83,8 @@
   margin-top: auto; display: flex; flex-direction: column; align-items: flex-start;
   gap: 6px; padding: var(--sp-3) 10px var(--sp-2); border-top: 1px solid var(--line);
 }
+.side-foot-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.side-foot-compact { margin-top: auto; padding-top: var(--sp-2); border-top: 1px solid var(--line); }
 .side-usage { color: var(--text-3); font-size: var(--fs-xs); }
 .side-user {
   color: var(--text-2); font-size: var(--fs-sm);
@@ -194,24 +199,10 @@
   align-items: center;
   width: 100%;
 }
-.lock-mark {
-  width: 60px;
-  height: 60px;
-  border-radius: 18px;
-  /* 不用 grid:两个字母会被 grid 各占一行,W 换行溢出盒外;flex 强制同行 */
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  white-space: nowrap;
-  background: linear-gradient(135deg, var(--brand) 0%, var(--brand-2) 100%);
-  color: var(--on-vivid);
-  font-size: 26px;
-  font-weight: 700;
-  letter-spacing: -0.04em;
-  box-shadow: 0 8px 24px var(--brand-ring);
+.lock-logo {
   margin-bottom: var(--sp-4);
+  filter: drop-shadow(0 8px 20px var(--brand-ring));
 }
-.lock-mark span { font-weight: 500; opacity: 0.85; }
 .lock-brand { font-size: var(--fs-2xl); margin: 0; letter-spacing: -0.02em; }
 .lock-brand span { color: var(--brand); }
 .lock-tag { color: var(--text-2); font-size: var(--fs-sm); margin-top: 6px; }

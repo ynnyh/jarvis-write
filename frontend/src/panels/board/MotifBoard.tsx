@@ -174,7 +174,7 @@ export default function MotifBoard({ pid }: { pid: number }) {
           </div>
         ) : (
           <div className="mt-2">
-            <EmptyState>还没有台账数据:写完新章会自动抽取;存量章节点右上「扫描全书」回填。</EmptyState>
+            <EmptyState variant="spark">还没有台账数据:写完新章会自动抽取;存量章节点右上「扫描全书」回填。</EmptyState>
           </div>
         )}
       </div>

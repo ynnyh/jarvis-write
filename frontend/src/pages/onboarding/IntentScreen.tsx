@@ -85,6 +85,8 @@ export default function IntentScreen({ pid, mode, avoid = [], onConfirmed, onBac
   const [card, setCard] = useState<IntentCard | null>(null);
   // 数组字段的原始文本框草稿:允许输入回车换行与空格,不实时 trim/filter 吃掉换行键
   const [arrayDrafts, setArrayDrafts] = useState<Partial<Record<ArrayField, string>>>({});
+  // 数组字段的快捷 Tag 输入框(回车即增一条 chip,无需在多行框里手敲回车)
+  const [chipInputs, setChipInputs] = useState<Partial<Record<ArrayField, string>>>({});
   const [cardBusy, setCardBusy] = useState("");
   const [err, setErr] = useState("");
   // 整卡重出:作者写一句「不是架空,就是真实历史」,重出时作为最高优先级补充
@@ -170,6 +172,27 @@ export default function IntentScreen({ pid, mode, avoid = [], onConfirmed, onBac
   function setArrayRaw(key: ArrayField, raw: string) {
     setArrayDrafts((d) => ({ ...d, [key]: raw }));
     setCard((c) => (c ? { ...c, [key]: textArr(raw) } : c));
+  }
+  function addChipItem(key: ArrayField, raw: string) {
+    const val = raw.trim();
+    if (!val) return;
+    setCard((c) => {
+      if (!c) return c;
+      const cur = c[key] ?? [];
+      if (cur.includes(val)) return c;
+      const next = [...cur, val];
+      setArrayDrafts((d) => ({ ...d, [key]: arrText(next) }));
+      return { ...c, [key]: next };
+    });
+    setChipInputs((p) => ({ ...p, [key]: "" }));
+  }
+  function removeChipItem(key: ArrayField, item: string) {
+    setCard((c) => {
+      if (!c) return c;
+      const next = (c[key] ?? []).filter((x) => x !== item);
+      setArrayDrafts((d) => ({ ...d, [key]: arrText(next) }));
+      return { ...c, [key]: next };
+    });
   }
   /** 候选 chip 点选:文本字段直接替换,数组字段追加(已在里面则取消,可反悔) */
   function pickCandidate(field: string, text: string) {
@@ -389,6 +412,8 @@ export default function IntentScreen({ pid, mode, avoid = [], onConfirmed, onBac
 
           {ARRAY_FIELDS.map((key) => {
             const unc = uncertainOf(key);
+            const items = card[key] ?? [];
+            const chipInput = chipInputs[key] ?? "";
             return (
               <div className="field field-full" key={key}>
                 <label className="fl" htmlFor={`intent-${key}`}>
@@ -397,7 +422,34 @@ export default function IntentScreen({ pid, mode, avoid = [], onConfirmed, onBac
                     {unc ? "拿不准" : "确定"}
                   </span>
                 </label>
-                <textarea id={`intent-${key}`} rows={3}
+                {/* Tag Chip 快捷编辑区:一目了然看到当前约束条目,点 × 删或回车快加;下方保留多行框支持批量粘贴 */}
+                <div className="intent-chip-tray">
+                  {items.map((item) => (
+                    <span key={item} className="intent-chip-item">
+                      <span>{item}</span>
+                      <button
+                        type="button"
+                        className="intent-chip-x"
+                        aria-label={`移除 ${item}`}
+                        onClick={() => removeChipItem(key, item)}
+                      >×</button>
+                    </span>
+                  ))}
+                  <input
+                    type="text"
+                    className="intent-chip-add"
+                    value={chipInput}
+                    placeholder={`+ 添加${FIELD_LABEL[key]}（回车）`}
+                    onChange={(e) => setChipInputs((p) => ({ ...p, [key]: e.target.value }))}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && chipInput.trim()) {
+                        e.preventDefault();
+                        addChipItem(key, chipInput);
+                      }
+                    }}
+                  />
+                </div>
+                <textarea id={`intent-${key}`} rows={2}
                   value={arrayDrafts[key] ?? arrText(card[key])}
                   placeholder={FIELD_HINT[key]}
                   onChange={(e) => setArrayRaw(key, e.target.value)}

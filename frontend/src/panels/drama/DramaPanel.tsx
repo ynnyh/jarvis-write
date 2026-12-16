@@ -31,6 +31,8 @@ export default function DramaPanel({ pid }: Props) {
   const [loadErr, setLoadErr] = useState("");
   // 逐格出片进度(展开的集上报:视频出好了 N/M):步骤条「逐格出片」步的数据源
   const [shootProg, setShootProg] = useState({ done: 0, total: 0 });
+  // 资产侧栏折叠:推进第 ④ 步单集分镜/三轨提示词时可一键收起 348px 侧栏,释放主区宽度
+  const [railHidden, setRailHidden] = useState(false);
   // 出片模式(项目级):完整档才亮「合成成片」区
   const { data: proj } = useProject(pid);
   const renderMode = proj?.render_mode === "full" ? "full" : "lite";
@@ -62,7 +64,7 @@ export default function DramaPanel({ pid }: Props) {
 
   if (meta.approved_chapters.length === 0) {
     return (
-      <EmptyState>
+      <EmptyState variant="film">
         <b>漫剧工坊还开不了工:一章都还没定稿。</b>
         <div className="mt-2">
           这里改编的是小说<b>成稿</b>——先去<b>写作区</b>生成章节并点「定稿」,有一章就能开工。
@@ -110,17 +112,32 @@ export default function DramaPanel({ pid }: Props) {
         想做下一批章节就回 ③ 换个章节范围再切集。
       </>} />
 
-      <div className="wb-cols">
-        {/* 资产侧栏:桌面常驻左侧(sticky),移动端随流单列 */}
-        <aside className="wb-rail">
-          <div id="drama-step-style">
-            <StyleSection pid={pid} style={style} directions={meta.directions} onSaved={setStyle} />
-          </div>
-          <div id="drama-step-assets">
-            <AssetsSection pid={pid} cards={cards} scenes={scenes}
-              onChanged={(c, s) => { setCards(c); setScenes(s); }} />
-          </div>
-        </aside>
+      <div className="wb-rail-bar">
+        <span className="muted">
+          资产锚:{style?.style_cn ? "风格卡已定" : "未定风格"} · 角色 {cards.length} · 场景 {scenes.length}
+        </span>
+        <button
+          type="button"
+          className="btn-sm"
+          onClick={() => setRailHidden((v) => !v)}
+        >
+          {railHidden ? "展开风格与资产栏" : "收起资产栏（专注单集）"}
+        </button>
+      </div>
+
+      <div className={"wb-cols" + (railHidden ? " is-rail-hidden" : "")}>
+        {/* 资产侧栏:桌面常驻左侧(sticky),移动端随流单列;可手动收起给单集表更多宽度 */}
+        {!railHidden && (
+          <aside className="wb-rail">
+            <div id="drama-step-style">
+              <StyleSection pid={pid} style={style} directions={meta.directions} onSaved={setStyle} />
+            </div>
+            <div id="drama-step-assets">
+              <AssetsSection pid={pid} cards={cards} scenes={scenes}
+                onChanged={(c, s) => { setCards(c); setScenes(s); }} />
+            </div>
+          </aside>
+        )}
 
         {/* 主区:切集 → 单集流水线 → 预告片 */}
         <div className="wb-main">

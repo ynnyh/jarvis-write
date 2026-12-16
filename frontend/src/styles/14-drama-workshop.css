@@ -57,6 +57,7 @@
 /* 桌面:侧栏 348px 常驻可滚动,主区自适应;窄屏自动回落单列(顺序天然正确:资产→切集→流水线→预告片) */
 @media (min-width: 901px) {
   .wb-cols { grid-template-columns: 348px minmax(0, 1fr); }
+  .wb-cols.is-rail-hidden { grid-template-columns: minmax(0, 1fr); }
   .wb-rail {
     position: sticky; top: 48px;
     max-height: calc(100vh - 64px); overflow-y: auto;
@@ -249,3 +250,41 @@
 .ep-body { margin-top: 10px; border-top: 1px dashed var(--line); padding-top: 10px; }
 .ep-gen { display: flex; flex-direction: column; gap: 8px; max-width: 520px; }
 .ep-editor { width: 100%; font-size: var(--fs-sm); line-height: 1.8; }
+
+/* 漫剧工坊资产侧栏折叠控制条 */
+.wb-rail-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2);
+  flex-wrap: wrap; margin: 6px 0 10px; font-size: var(--fs-xs);
+}
+
+/* 爽点地图:结构化节奏卡格(旧金左线 + 长句自然换行,替代原挤压的胶囊 chip) */
+.payoff-map {
+  padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md);
+  background: var(--surface);
+}
+.payoff-map-head {
+  display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px;
+  font-size: var(--fs-xs);
+}
+.payoff-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+}
+.payoff-item {
+  display: flex; flex-direction: column; gap: 3px;
+  padding: 8px 10px; border-radius: var(--r-sm);
+  background: var(--surface-2); border-left: 3px solid var(--gold);
+}
+.payoff-k { font-size: var(--fs-xs); font-weight: 700; color: var(--brand); }
+.payoff-v { font-size: var(--fs-xs); color: var(--text-2); line-height: 1.6; }
+
+/* 短视频工坊高级创作选项折叠区(首屏聚焦命题+画风+提交) */
+.clip-advanced {
+  border: 1px dashed var(--line-strong); border-radius: var(--r-md);
+  padding: 8px 12px; background: var(--surface-2);
+}
+.clip-advanced-sum {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  flex-wrap: wrap; cursor: pointer; font-size: var(--fs-sm); color: var(--text-2);
+}
+.clip-advanced-body { margin-top: 10px; }

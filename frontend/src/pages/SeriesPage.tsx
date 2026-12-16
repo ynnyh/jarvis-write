@@ -190,7 +190,7 @@ function SeriesList() {
       </section>
 
       {rows === null ? <p className="muted">加载中…</p> : rows.length === 0 ? (
-        <EmptyState>还没有主角。上面建第一个,写一段剧情就能出第一集。</EmptyState>
+        <EmptyState variant="film">还没有主角。上面建第一个,写一段剧情就能出第一集。</EmptyState>
       ) : (
         <section className="card">
           <div className="card-head">

@@ -63,8 +63,42 @@ a:focus-visible,
   margin-bottom: var(--sp-4);
 }
 
-/* 空态插画(EmptyState 里的场记板 + 星光):纯装饰,颜色走令牌,暗色自动跟随 */
-.empty-ico { width: 72px; height: 48px; display: block; margin: 0 auto var(--sp-3); opacity: 0.9; }
+/* 空态插画(EmptyState:按场景提供书页/场记板/星芒三套轻插画):纯装饰,颜色走令牌,暗色自动跟随 */
+.empty-ico { width: 72px; height: 48px; display: block; margin: 0 auto var(--sp-3); opacity: 0.92; }
+
+/* 统一骨架屏(路由切换 PageSkeleton / 公开阅读页 ArticleSkeleton) */
+.skel-page, .skel-article { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-4) 0; }
+.skel-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); margin-bottom: var(--sp-2); }
+.skel-card {
+  display: flex; flex-direction: column; gap: 10px;
+  padding: var(--sp-5); border-radius: var(--r-lg);
+  background: var(--surface); border: 1px solid var(--line);
+}
+.skel-line, .skel-box {
+  height: 12px; border-radius: var(--r-sm);
+  background: linear-gradient(90deg, var(--surface-2) 25%, var(--line) 50%, var(--surface-2) 75%);
+  background-size: 200% 100%;
+  animation: skel-shimmer 1.4s ease-in-out infinite;
+}
+.skel-title { height: 22px; width: 38%; }
+.skel-pill { height: 32px; width: 112px; border-radius: var(--r-full); }
+.skel-w40 { width: 40%; }
+.skel-w45 { width: 45%; }
+.skel-w55 { width: 55%; }
+.skel-w60 { width: 60%; }
+.skel-w70 { width: 70%; }
+.skel-w85 { width: 85%; }
+.skel-w90 { width: 90%; }
+.skel-w95 { width: 95%; }
+.skel-gap { height: 8px; }
+.skel-caption { color: var(--text-3); font-size: var(--fs-xs); text-align: center; margin-top: var(--sp-1); }
+@keyframes skel-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skel-line, .skel-box { animation: none; background: var(--surface-2); }
+}
 
 /* 按钮/提示横排:统一间距 */
 .actions { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }

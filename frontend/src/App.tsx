@@ -14,6 +14,8 @@ import { CopyHost } from "./ui/copy";
 import CloseGuard from "./ui/CloseGuard";
 import { ErrorBoundary } from "./ui/ErrorBoundary";
 import Sidebar from "./ui/Sidebar";
+import BrandMark from "./ui/BrandMark";
+import { PageSkeleton } from "./ui/Skeleton";
 import { TaskCenterBadge, TaskCenterProvider } from "./ui/TaskCenter";
 import { LiveDock } from "./ui/LiveDock";
 import UpdateBanner from "./ui/UpdateBanner";
@@ -183,6 +185,7 @@ export default function App() {
     return (
       <div className="auth-wrap">
         <div className="card auth-card">
+          <div className="auth-logo"><BrandMark size={40} /></div>
           <h1 className="auth-brand">藏<span>山</span></h1>
           <div className="auth-sub">本地后端服务没有响应</div>
           <div className="notice notice-err">
@@ -252,7 +255,10 @@ export default function App() {
           <>
             <div className="m-shellbar">
               <button className="m-shellbar-btn" title="菜单" onClick={() => setSideOpen(true)}>☰</button>
-              <Link to="/" className="side-brand">藏<span>山</span></Link>
+              <Link to="/" className="side-brand m-brand-link">
+                <BrandMark size={24} />
+                <span>藏<span>山</span></span>
+              </Link>
               <div className="grow" />
               <TaskCenterBadge />
             </div>
@@ -284,8 +290,8 @@ export default function App() {
           )}
           <div className="wrap">
             <ErrorBoundary>
-              {/* 路由按需加载(见 main.tsx):切页时先出一行「加载中」,侧栏与全局层不动 */}
-              <Suspense fallback={<p className="muted">加载中…</p>}>
+              {/* 路由按需加载(见 main.tsx):切页时渲染骨架屏占位,侧栏与全局层不动 */}
+              <Suspense fallback={<PageSkeleton />}>
                 <Outlet />
               </Suspense>
             </ErrorBoundary>

@@ -8,6 +8,17 @@
 export type ThemePref = "light" | "dark" | "auto";
 
 const THEME_KEY = "jarvis_theme";
+const listeners = new Set<(pref: ThemePref) => void>();
+
+/** 订阅外观变化(侧栏快捷按钮与设置页 PreferencesCard 保持同步)。 */
+export function subscribeTheme(fn: (pref: ThemePref) => void): () => void {
+  listeners.add(fn);
+  return () => { listeners.delete(fn); };
+}
+
+function notify(pref: ThemePref): void {
+  listeners.forEach((fn) => fn(pref));
+}
 
 /** 读取用户偏好;未设置 / 非法值一律回落 auto(跟随系统)。 */
 export function getThemePref(): ThemePref {
@@ -47,6 +58,7 @@ export function setThemePref(pref: ThemePref): void {
     /* 写失败也照常应用本次选择 */
   }
   applyResolved(resolveTheme(pref));
+  notify(pref);
 }
 
 /** 当前实际是否深色(阅读器等需要跟随全局暗色时用)。 */
@@ -62,7 +74,10 @@ export function initTheme(): void {
   const mq = window.matchMedia("(prefers-color-scheme: dark)");
   const onChange = () => {
     // 只在用户仍处 auto 时跟随(用户可能初始化后改成了固定主题)
-    if (getThemePref() === "auto") applyResolved(mq.matches ? "dark" : "light");
+    if (getThemePref() === "auto") {
+      applyResolved(mq.matches ? "dark" : "light");
+      notify("auto");
+    }
   };
   if (typeof mq.addEventListener === "function") mq.addEventListener("change", onChange);
   else if (typeof mq.addListener === "function") mq.addListener(onChange); // 旧 WebView 兜底

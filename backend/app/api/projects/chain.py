@@ -82,6 +82,14 @@ def _has_outlines(session: Session, project_id: int) -> bool:
     )
 
 
+def _load_active_project(session: Session, project_id: int) -> Project:
+    """重载仍有效的项目:长链运行中途项目被删/软删时及时止损,不再撞 NoneType。"""
+    p = session.get(Project, project_id)
+    if p is None or p.deleted_at is not None:
+        raise ValueError("项目已被删除,任务取消")
+    return p
+
+
 # ---------- 样稿链各步(单步可测,各自开短事务由调用方 commit) ----------
 
 
@@ -204,39 +212,54 @@ def spawn_sample_chain(
     job_id = create_job(f"sample-chain-{project_id}")
 
     async def runner() -> None:
-        session = SessionLocal()
+        report = lambda s: update_stage(job_id, s)  # noqa: E731
+        force_all = restart == "all"
+        force_tail = restart in ("all", "blueprint")
         try:
-            p = session.get(Project, project_id)
-            record_gen_inputs(
-                kind="sample-chain", project_id=project_id,
-                payload={"restart": restart, "directive": directive},
-                db=session,
-            )
-            session.commit()
-            report = lambda s: update_stage(job_id, s)  # noqa: E731
-            force_all = restart == "all"
-            force_tail = restart in ("all", "blueprint")
+            # 按步骤各自开合短事务,避免一整条分钟级长链占着单个 SQLite 会话不放
+            with SessionLocal() as session:
+                _load_active_project(session, project_id)
+                record_gen_inputs(
+                    kind="sample-chain", project_id=project_id,
+                    payload={"restart": restart, "directive": directive},
+                    db=session,
+                )
+                session.commit()
 
-            if force_all or coerce_concept(p.concept).is_empty():
-                await _step_concept(session, p, report)
-            if force_all or _get_main_premise(session, p.id) is None:
-                await _step_premise(session, p, report)
-            arch = p.architecture
-            if force_all or arch is None or not (arch.core_seed or "").strip():
-                await _step_core_seed(session, p, report)
-            if force_tail or not _has_outlines(session, p.id):
-                await _step_sample_blueprint(session, p, report, directive=directive)
-            await _step_sample_chapters(session, p, report, force=force_tail)
-            finish_job(job_id, {
-                "chapters": _sample_target(p),
-                "restart": restart,
-                "written": _written_chapters(session, p.id),
-            })
+            with SessionLocal() as session:
+                p = _load_active_project(session, project_id)
+                if force_all or coerce_concept(p.concept).is_empty():
+                    await _step_concept(session, p, report)
+
+            with SessionLocal() as session:
+                p = _load_active_project(session, project_id)
+                if force_all or _get_main_premise(session, p.id) is None:
+                    await _step_premise(session, p, report)
+
+            with SessionLocal() as session:
+                p = _load_active_project(session, project_id)
+                arch = p.architecture
+                if force_all or arch is None or not (arch.core_seed or "").strip():
+                    await _step_core_seed(session, p, report)
+
+            with SessionLocal() as session:
+                p = _load_active_project(session, project_id)
+                if force_tail or not _has_outlines(session, p.id):
+                    await _step_sample_blueprint(session, p, report, directive=directive)
+
+            with SessionLocal() as session:
+                p = _load_active_project(session, project_id)
+                await _step_sample_chapters(session, p, report, force=force_tail)
+
+            with SessionLocal() as session:
+                p = _load_active_project(session, project_id)
+                finish_job(job_id, {
+                    "chapters": _sample_target(p),
+                    "restart": restart,
+                    "written": _written_chapters(session, p.id),
+                })
         except Exception as exc:  # noqa: BLE001 — 任务失败进 job 状态
-            session.rollback()
             fail_job(job_id, normalize_job_error(exc)[:500])
-        finally:
-            session.close()
 
     fire_and_track(runner())
     return job_id
@@ -269,89 +292,95 @@ def spawn_full_chain(project_id: int) -> str:
     job_id = create_job(f"full-chain-{project_id}")
 
     async def runner() -> None:
-        session = SessionLocal()
+        report = lambda s: update_stage(job_id, s)  # noqa: E731
         try:
-            p = session.get(Project, project_id)
-            record_gen_inputs(
-                kind="full-chain", project_id=project_id, payload={}, db=session,
-            )
-            session.commit()
-            report = lambda s: update_stage(job_id, s)  # noqa: E731
-            intent_block = render_intent_block(p)
-            sample_n = _sample_target(p)
-            written = _written_chapters(session, p.id)
-            # 已写正文是既成事实:后续层必须与之相容,不许推翻重来
-            fact_block = ""
-            if written:
-                fact_block = (
-                    f"\n注意:第 {'、'.join(str(n) for n in written)} 章正文已经写好并作为"
-                    "本书开篇定稿,是既成事实——后续各层必须与这些已发生的人物、世界与开局"
-                    "相容,不得推翻或改写。\n"
+            with SessionLocal() as session:
+                p = _load_active_project(session, project_id)
+                record_gen_inputs(
+                    kind="full-chain", project_id=project_id, payload={}, db=session,
                 )
+                session.commit()
+                intent_block = render_intent_block(p)
+                sample_n = _sample_target(p)
+                written = _written_chapters(session, p.id)
+                # 已写正文是既成事实:后续层必须与之相容,不许推翻重来
+                fact_block = ""
+                if written:
+                    fact_block = (
+                        f"\n注意:第 {'、'.join(str(n) for n in written)} 章正文已经写好并作为"
+                        "本书开篇定稿,是既成事实——后续各层必须与这些已发生的人物、世界与开局"
+                        "相容,不得推翻或改写。\n"
+                    )
 
-            # 1) 其余三层架构:逐层生成 + 自动认下(产物层不是闸门)
-            state = layer_state(p.architecture)
+            # 1) 其余三层架构:读入快照 → 关闭会话再调 LLM → 新开短事务落库
             for layer in ("character_dynamics", "world_building", "plot_architecture"):
-                arch = p.architecture
-                if state.get(layer) and (getattr(arch, layer) or "").strip():
-                    continue
+                with SessionLocal() as session:
+                    p = _load_active_project(session, project_id)
+                    arch = p.architecture
+                    state = layer_state(arch)
+                    if state.get(layer) and (getattr(arch, layer) or "").strip():
+                        continue
+                    kwargs = {
+                        "layer": layer,
+                        "topic": p.topic,
+                        "genre": p.genre,
+                        "number_of_chapters": p.target_chapters,
+                        "word_number": p.target_words_per_chapter,
+                        "concept": p.concept,
+                        "global_tendency": p.global_tendency,
+                        "dna": p.dna,
+                        "open_ended": p.open_ended,
+                        "core_seed": (arch.core_seed or "") if arch else "",
+                        "character_dynamics": (arch.character_dynamics or "") if arch else "",
+                        "world_building": (arch.world_building or "") if arch else "",
+                        "directive": (fact_block.strip() or None),
+                        "intent_block": intent_block,
+                    }
                 report(f"架构:{LAYER_LABEL[layer]}")
-                text = await generate_architecture_layer(
-                    layer=layer,
-                    topic=p.topic,
-                    genre=p.genre,
-                    number_of_chapters=p.target_chapters,
-                    word_number=p.target_words_per_chapter,
-                    concept=p.concept,
-                    global_tendency=p.global_tendency,
-                    dna=p.dna,
-                    open_ended=p.open_ended,
-                    core_seed=(arch.core_seed or "") if arch else "",
-                    character_dynamics=(arch.character_dynamics or "") if arch else "",
-                    world_building=(arch.world_building or "") if arch else "",
-                    directive=(fact_block.strip() or None),
-                    intent_block=intent_block,
-                )
-                save_architecture_layer(session, p, layer, text)
-                confirm_architecture_layer(session, p, layer, True)
-                session.commit()
-                if layer == "character_dynamics":
-                    await _extract_personas_safe(session, p)
+                text = await generate_architecture_layer(**kwargs)
+                with SessionLocal() as session:
+                    p = _load_active_project(session, project_id)
+                    save_architecture_layer(session, p, layer, text)
+                    confirm_architecture_layer(session, p, layer, True)
+                    session.commit()
+                    if layer == "character_dynamics":
+                        await _extract_personas_safe(session, p)
 
-            # 2) 骨架(全书走向墙):已有且无带话则跳过
-            if not p.macro_plan:
-                segments = await build_skeleton_segments(
-                    session, p, tendency=None, report=report,
-                    extra_block=intent_block + fact_block,
-                )
-                had_outlines = _has_outlines(session, p.id)
-                p.macro_plan = segments
-                p.skeleton_stale = False
-                if had_outlines:
-                    p.outline_stale = True
-                session.commit()
+            # 2) 骨架(全书走向墙):已有则跳过
+            with SessionLocal() as session:
+                p = _load_active_project(session, project_id)
+                if not p.macro_plan:
+                    segments = await build_skeleton_segments(
+                        session, p, tendency=None, report=report,
+                        extra_block=intent_block + fact_block,
+                    )
+                    had_outlines = _has_outlines(session, p.id)
+                    p.macro_plan = segments
+                    p.skeleton_stale = False
+                    if had_outlines:
+                        p.outline_stale = True
+                    session.commit()
 
             # 3) 全书蓝图:已成文的样稿章不重铺(从样稿之后接着铺)
-            if sample_n < p.target_chapters:
-                report("铺全书章节蓝图")
-                await run_blueprint_pipeline(
-                    session, p,
-                    report=report,
-                    start_chapter=sample_n + 1,
-                    extra_block=fact_block,
-                )
-                session.commit()
-            elif written:
-                # 短篇/样稿已覆盖全部目标章:不要被上面的架构落库倒退成 outlining + outline_stale
-                p.status = "writing"
-                p.outline_stale = False
-                session.commit()
+            with SessionLocal() as session:
+                p = _load_active_project(session, project_id)
+                if sample_n < p.target_chapters:
+                    report("铺全书章节蓝图")
+                    await run_blueprint_pipeline(
+                        session, p,
+                        report=report,
+                        start_chapter=sample_n + 1,
+                        extra_block=fact_block,
+                    )
+                    session.commit()
+                elif written:
+                    # 短篇/样稿已覆盖全部目标章:不要被上面的架构落库倒退成 outlining + outline_stale
+                    p.status = "writing"
+                    p.outline_stale = False
+                    session.commit()
             finish_job(job_id, {"ok": True, "sample_chapters": sample_n})
         except Exception as exc:  # noqa: BLE001 — 任务失败进 job 状态
-            session.rollback()
             fail_job(job_id, normalize_job_error(exc)[:500])
-        finally:
-            session.close()
 
     fire_and_track(runner())
     return job_id

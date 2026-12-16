@@ -201,7 +201,7 @@ export default function SeriesWorkspace({ cid }: { cid: number }) {
   const epNo = (ep: SeriesEpisode) => episodes.findIndex((x) => x.id === ep.id) + 1;
 
   if (!loaded) return <p className="muted">加载中…</p>;
-  if (!character) return <EmptyState>这个主角不存在(或已被删除)。</EmptyState>;
+  if (!character) return <EmptyState variant="film">这个主角不存在(或已被删除)。</EmptyState>;
 
   return (
     <>
@@ -347,7 +347,7 @@ export default function SeriesWorkspace({ cid }: { cid: number }) {
 
       {/* ============ 剧集列表 ============ */}
       {episodes.length === 0 ? (
-        <EmptyState>还没有剧集。上面写一段剧情,建第一集。</EmptyState>
+        <EmptyState variant="film">还没有剧集。上面写一段剧情,建第一集。</EmptyState>
       ) : episodes.map((ep) => {
         const out = (ep.output ?? {}) as { title?: string; prompt_cn?: string; negative?: string };
         const editing = editEid === ep.id;

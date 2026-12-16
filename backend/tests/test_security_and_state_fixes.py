@@ -145,8 +145,7 @@ def test_public_share_hidden_after_soft_delete(client):
 
 def test_clips_and_birthday_shoot_ref_path_injection_blocked(client):
     """PUT .../shoot 注入他人目录的 upload 路径会被过滤丢弃,无法越权读/删。"""
-    from app.api.clips import _clean_refs as clean_clip_refs
-    from app.api.birthday import _clean_refs as clean_wish_refs
+    from app.api._shoot_common import clean_shoot_refs
 
     injected = [
         {"kind": "upload", "src": "clips/999/0-0.png", "note": "偷别人"},
@@ -156,10 +155,10 @@ def test_clips_and_birthday_shoot_ref_path_injection_blocked(client):
         {"kind": "url", "src": "javascript:alert(1)", "note": "非法协议"},
         {"kind": "url", "src": "https://example.com/a.png", "note": "合法外链"},
     ]
-    c_out = clean_clip_refs(injected, clip_id=12)
+    c_out = clean_shoot_refs(injected, "clips", 12)
     assert [x["src"] for x in c_out] == ["clips/12/0-0.png", "https://example.com/a.png"]
 
-    w_out = clean_wish_refs(injected, wish_id=1)
+    w_out = clean_shoot_refs(injected, "birthday", 1)
     assert [x["src"] for x in w_out] == ["birthday/1/0-0.jpg", "https://example.com/a.png"]
 
 

@@ -22,7 +22,10 @@ from app.auth import assert_project_owner
 from app.db.models import (
     Architecture,
     Chapter,
+    ChapterFeedback,
     ChapterIssue,
+    ChapterMark,
+    ChapterOrder,
     ChapterState,
     ChapterSummary,
     ChapterVersion,
@@ -35,14 +38,24 @@ from app.db.models import (
     DramaTrailer,
     Entity,
     Fact,
+    FactUsage,
     Foreshadowing,
+    GenInput,
     KnowledgeState,
+    MoodClip,
     Outline,
     OutlineVersion,
+    Premise,
+    PremiseLedger,
     Project,
     Relationship,
     RenderTask,
+    Scene,
+    SceneVersion,
+    Script,
+    ShareLink,
     WritingCard,
+    WritingMotif,
 )
 
 
@@ -70,6 +83,23 @@ def delete_project_cascade(db: Session, project: Project) -> int:
     """
     project_id = project.id
 
+    chapter_ids = [
+        row.id
+        for row in db.query(Chapter.id).filter(Chapter.project_id == project_id)
+    ]
+    if chapter_ids:
+        for model in (ChapterVersion, ChapterState, ChapterIssue, ChapterFeedback):
+            db.query(model).filter(model.chapter_id.in_(chapter_ids)).delete(
+                synchronize_session=False
+            )
+    scene_ids = [
+        row.id
+        for row in db.query(Scene.id).filter(Scene.project_id == project_id)
+    ]
+    if scene_ids:
+        db.query(SceneVersion).filter(
+            SceneVersion.scene_id.in_(scene_ids)
+        ).delete(synchronize_session=False)
     outline_ids = [
         row.id
         for row in db.query(Outline.id).filter(Outline.project_id == project_id)
@@ -89,6 +119,13 @@ def delete_project_cascade(db: Session, project: Project) -> int:
             db.query(model).filter(model.episode_id.in_(episode_ids)).delete(
                 synchronize_session=False
             )
+    # 独立工坊的衍生记录保留资产本身,仅解除 source_project_id 关联(避免 SQLite 留悬空外键)
+    db.query(Script).filter(Script.source_project_id == project_id).update(
+        {Script.source_project_id: None}, synchronize_session=False
+    )
+    db.query(MoodClip).filter(MoodClip.source_project_id == project_id).update(
+        {MoodClip.source_project_id: None}, synchronize_session=False
+    )
     # 出片任务与渲染草片跟着项目走:先收文件名,行删掉后再清文件(与上传图同序)
     from app.api.render import purge_render_tasks
 
@@ -104,7 +141,16 @@ def delete_project_cascade(db: Session, project: Project) -> int:
         .delete(synchronize_session=False)
     )
     for model in (
+        FactUsage,
+        Scene,
         ChapterSummary,
+        ChapterOrder,
+        ChapterMark,
+        WritingMotif,
+        PremiseLedger,
+        Premise,
+        ShareLink,
+        GenInput,
         KnowledgeState,
         Fact,
         Relationship,
@@ -148,10 +194,18 @@ def reset_project_content(db: Session, project: Project) -> int:
     ]
     if chapter_ids:
         # 这些表按 chapter_id 挂靠;SQLite 默认不开外键,先删引用再删章本体
-        for model in (ChapterVersion, ChapterState, ChapterIssue):
+        for model in (ChapterVersion, ChapterState, ChapterIssue, ChapterFeedback):
             db.query(model).filter(model.chapter_id.in_(chapter_ids)).delete(
                 synchronize_session=False
             )
+    scene_ids = [
+        row.id
+        for row in db.query(Scene.id).filter(Scene.project_id == project_id)
+    ]
+    if scene_ids:
+        db.query(SceneVersion).filter(
+            SceneVersion.scene_id.in_(scene_ids)
+        ).delete(synchronize_session=False)
     outline_ids = [
         row.id
         for row in db.query(Outline.id).filter(Outline.project_id == project_id)
@@ -165,6 +219,12 @@ def reset_project_content(db: Session, project: Project) -> int:
         ChapterSummary.project_id == project_id
     ).delete(synchronize_session=False)
     for model in (
+        FactUsage,
+        Scene,
+        ChapterOrder,
+        ChapterMark,
+        WritingMotif,
+        PremiseLedger,
         KnowledgeState,
         Fact,
         Relationship,

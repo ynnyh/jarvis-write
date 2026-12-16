@@ -8,6 +8,7 @@ import { useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { api } from "../api";
 import { errMsg } from "../pollJob";
+import BrandMark from "../ui/BrandMark";
 
 interface Props { onUnlocked: () => void; }
 
@@ -59,8 +60,8 @@ export default function LockScreen({ onUnlocked }: Props) {
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.35, ease: "easeOut" }}
       >
-        {/* 品牌字标:安装器同款品牌色渐变上的 jW 缩写,纯 CSS 绘制不引新资源 */}
-        <div className="lock-mark" aria-hidden="true">j<span>W</span></div>
+        {/* 品牌标:全站统一故事线 BrandMark,与登录页和官网保持一致 */}
+        <div className="lock-logo"><BrandMark size={56} /></div>
         <h1 className="lock-brand">藏<span>山</span></h1>
         <div className="lock-tag">AI 长篇小说工作台</div>
 

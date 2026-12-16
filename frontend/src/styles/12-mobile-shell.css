@@ -32,7 +32,7 @@
 }
 
 /* ---- 全屏遮罩 / 目录抽屉(从左滑入)/ 底部升起的全屏 sheet ---- */
-.m-overlay { position: fixed; inset: 0; z-index: 70; background: var(--overlay-bg); }
+.m-overlay { position: fixed; inset: 0; z-index: var(--z-drawer); background: var(--overlay-bg); }
 .m-rail-drawer {
   position: absolute; top: 0; bottom: 0; left: 0;
   width: min(88vw, 380px);
@@ -43,7 +43,7 @@
   padding-bottom: calc(20px + env(safe-area-inset-bottom));
   animation: m-slide-in 0.18s ease-out;
 }
-.m-sheet-overlay { position: fixed; inset: 0; z-index: 70; background: var(--overlay-bg); }
+.m-sheet-overlay { position: fixed; inset: 0; z-index: var(--z-drawer); background: var(--overlay-bg); }
 .m-sheet {
   position: absolute; left: 0; right: 0; top: 12px; bottom: 0;
   background: var(--bg);
@@ -136,11 +136,11 @@
 
 /* ================= 桌面端(D 阶段):命令面板 + 沉浸模式 ================= */
 /* 命令面板:层级高于确认弹层(dlg-overlay z900),只用现有令牌,暗色自动正确 */
-.cmdk-overlay { position: fixed; inset: 0; z-index: 950; background: var(--overlay-bg-soft); }
+.cmdk-overlay { position: fixed; inset: 0; z-index: var(--z-cmdk); background: var(--overlay-bg-soft); }
 .cmdk-panel {
   position: fixed; top: 16vh; left: 50%; transform: translateX(-50%);
   width: 560px; max-width: calc(100vw - 40px);
-  z-index: 951;
+  z-index: calc(var(--z-cmdk) + 1);
   background: var(--surface);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-lg);

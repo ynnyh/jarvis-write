@@ -630,9 +630,8 @@ async def submit_episode_synth(
     from app.engines.render.ffmpeg import available as ffmpeg_available
     from app.engines.render.synthesis import collect_plan
 
-    project = db.get(Project, project_id)
-    get_project_or_404(db, project_id)
-    if project is None or project.render_mode != "full":
+    project = get_project_or_404(db, project_id)
+    if project.render_mode != "full":
         raise HTTPException(
             status_code=400,
             detail="一键合成是完整档功能:请先到「项目设置 → 出片模式」切到完整档。",

@@ -404,9 +404,9 @@ async def adapt_to_script(
     user: User = Depends(get_current_user),
 ):
     """小说改编:取定稿章节压缩成改编蓝本 → 分集大纲 → 建剧本(可再逐集生成)。"""
-    project = db.query(Project).filter(Project.id == project_id, Project.user_id == user.id).first()
-    if project is None:
-        raise HTTPException(status_code=404, detail="项目不存在")
+    from app.api.deps import get_project_or_404
+
+    project = get_project_or_404(db, project_id)
 
     query = (
         db.query(Chapter)
@@ -492,16 +492,11 @@ async def adapt_fidelity(
     报告是 **advisory**:只给人看,不设卡口——事实抽取本身有噪声,拿它硬卡
     改编会误杀好稿(见 engines/adapt_audit.py 的模块 docstring)。
     """
+    from app.api.deps import get_project_or_404
     from app.engines.adapt_audit import audit_adaptation, render_fidelity
     from app.engines.adapt_extract import script_episodes_text
 
-    project = (
-        db.query(Project)
-        .filter(Project.id == project_id, Project.user_id == user.id)
-        .first()
-    )
-    if project is None:
-        raise HTTPException(status_code=404, detail="项目不存在")
+    project = get_project_or_404(db, project_id)
 
     query = db.query(Script).filter(Script.source_project_id == project_id)
     if script_id is not None:

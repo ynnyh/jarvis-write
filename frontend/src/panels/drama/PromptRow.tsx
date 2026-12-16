@@ -370,7 +370,7 @@ export function PromptRow({ pid, shot, ratio, prevFrame, onSaved, onRegenerated 
             </button>
           </div>
           {renderCfg && !renderCfg.configured ? (
-            <EmptyState>
+            <EmptyState variant="film">
               还没配置出片引擎:先到 <Link to="/settings">设置 → 出片引擎</Link> 填 autodl.art
               的令牌(费用约 ¥0.02/秒),回来这个按钮就能点了。不想用也行——上面「一键粘贴」
               把提示词搬到即梦/可灵,路还是通的。

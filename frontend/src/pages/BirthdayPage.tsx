@@ -230,7 +230,7 @@ export function BirthdayList() {
       </section>
 
       {rows === null ? <p className="muted">加载中…</p> : rows.length === 0 ? (
-        <EmptyState>还没有祝福片。填一份寿星资料试试,三十秒出三个本子。</EmptyState>
+        <EmptyState variant="film">还没有祝福片。填一份寿星资料试试,三十秒出三个本子。</EmptyState>
       ) : rows.map((r) => (
         <div key={r.id} className="sub-summary ep-row"
           onClick={() => nav(`/birthday/${r.id}`)}>

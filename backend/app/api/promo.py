@@ -296,6 +296,14 @@ async def patch_promo(plan_id: int, body: PromoPatchIn, db: Session = Depends(ge
 @router.delete("/{plan_id}")
 async def delete_promo(plan_id: int, db: Session = Depends(get_db)):
     plan = _get_plan(db, plan_id)
+    # 后台生成/研讨任务运行中禁止删行,防任务收尾 UPDATE 撞 StaleDataError
+    suffix = f"-{plan_id}"
+    for _jid, job in list_running("promo-"):
+        if str(job.get("kind") or "").endswith(suffix):
+            raise HTTPException(
+                status_code=409,
+                detail="这条宣传片正在后台生成中,请等它跑完再删除。",
+            )
     db.query(PromoShot).filter(PromoShot.promo_id == plan.id).delete(
         synchronize_session=False
     )

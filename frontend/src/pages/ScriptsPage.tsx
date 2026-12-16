@@ -171,7 +171,7 @@ function ScriptsList() {
       </section>
 
       {rows !== null && rows.length === 0 && (
-        <EmptyState>
+        <EmptyState variant="film">
           还没有剧本。上面立一个设定,或把写完的小说改编成剧。
         </EmptyState>
       )}

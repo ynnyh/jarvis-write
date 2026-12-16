@@ -55,10 +55,24 @@
   white-space: nowrap;
 }
 
-/* ---------- 设置页(/#/settings:关于&更新 + 模型设置 + 偏好) ---------- */
+/* ---------- 设置页(/#/settings:四组导航 + 九张卡片) ---------- */
 .settings-page { max-width: 720px; margin: 0 auto; }
-.settings-head { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-5); }
+.settings-head { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-3); }
 .settings-head h1 { margin: 0; font-size: var(--fs-xl); }
+.settings-nav {
+  position: sticky; top: 0; z-index: var(--z-topbar);
+  display: flex; flex-wrap: wrap; gap: 6px;
+  padding: var(--sp-2) 0 var(--sp-3);
+  margin-bottom: var(--sp-4);
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+.settings-group { margin-bottom: var(--sp-5); }
+.settings-group-title {
+  margin: 0 0 var(--sp-3);
+  font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0.06em;
+  color: var(--text-3);
+}
 .settings-foot { text-align: center; margin-top: var(--sp-5); }
 .settings-foot a { color: var(--brand); font-size: var(--fs-sm); }
 
