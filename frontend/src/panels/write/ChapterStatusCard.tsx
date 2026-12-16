@@ -40,6 +40,8 @@ interface Props {
   onVersions: () => void;
   // 审核报告卡内操作(修订/放行)后:父级刷新章节列表与正文缓存
   onChanged: () => void;
+  // GenResultCard 正在展示本章门禁拦截时隐藏重复的 GateResolve,避免双胞胎拦截卡同屏打架
+  hideGate?: boolean;
   // 卡内「重写/按建议修订」完成后,后端回带的新一次检测结果:经父级回写生成结果卡的旧快照
   // (若正挂着),否则结果卡的问题徽标/门禁横幅仍停在重写前那一轮
   onResult?: (r: GenerateChapterResponse) => void;
@@ -47,7 +49,7 @@ interface Props {
 
 export default function ChapterStatusCard({
   pid, stage, currentBrief, current, genBlocked, genHint,
-  onApprove, onAct, onVersions, onChanged, onResult,
+  onApprove, onAct, onVersions, onChanged, hideGate = false, onResult,
 }: Props) {
   const qc = useQueryClient();
   const n = current.chapter_number;
@@ -136,15 +138,16 @@ export default function ChapterStatusCard({
     : "";
   const proofHasIssues = !!proof && proof.issues.length > 0;
 
-  // 一切正常(已定稿且无大纲变动)时状态块不渲染;「更多」过渡入口始终保留(act= 可达性红线)
-  const showBlock = stage === "blocked" || stage === "review" || stale;
+  // 一切正常(已定稿且无大纲变动)或被 GenResultCard 接管拦截展示时,状态块不重复渲染
+  const showBlocked = stage === "blocked" && !hideGate;
+  const showBlock = showBlocked || stage === "review" || stale;
 
   return (
     <>
       {showBlock && (
         <div className={"card chapter-status"
-          + (stage === "blocked" ? " card-warn" : stage === "review" ? " card-info" : "")}>
-          {stage === "blocked" && (
+          + (showBlocked ? " card-warn" : stage === "review" ? " card-info" : "")}>
+          {showBlocked && (
             <>
               {/* 统一处理卡:一句话说清最要紧的硬矛盾 + 三个人话按钮(自取 issues,措辞零漂移) */}
               <GateResolve

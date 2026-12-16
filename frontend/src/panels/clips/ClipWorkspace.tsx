@@ -7,6 +7,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { ClipCard, MoodClip, clipsApi } from "../../clipsApi";
 import { api } from "../../api";
 import { useJob } from "../../ui/useJob";
+import { useTaskCenter } from "../../ui/TaskCenter";
 import { toast } from "../../ui/Toaster";
 import { errMsg, pollJob } from "../../pollJob";
 import Banner from "../../ui/Banner";
@@ -20,6 +21,9 @@ export default function ClipWorkspace({ cid, mode = "mood" }: { cid: number; mod
   const nav = useNavigate();
   const location = useLocation() as { state?: { autostart?: boolean; backTo?: string } };
   const { run } = useJob();
+  const { track } = useTaskCenter();
+  const attachAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => () => attachAbortRef.current?.abort(), []);
   const [row, setRow] = useState<MoodClip | null>(null);
   const [busy, setBusy] = useState(false);
   const [stage, setStage] = useState("");
@@ -42,15 +46,21 @@ export default function ClipWorkspace({ cid, mode = "mood" }: { cid: number; mod
   }, [cid]);
   useEffect(() => { void reload(); }, [reload]);
 
-  const attach = useCallback(async (jobId: string) => {
-    // 挂到一个已在跑的任务(恢复场景):轮询到完成/失败,进度喂横幅
+  const attach = useCallback(async (jobId: string, kind?: string) => {
+    // 挂到一个已在跑的任务(恢复场景):轮询到完成/失败,卸载即中止避免切页后跨页弹 toast
+    attachAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    attachAbortRef.current = ctrl;
+    if (kind) track({ job_id: jobId, kind });
     setBusy(true); setErr(""); setStage("");
     try {
-      await pollJob(jobId, { onStage: setStage });
+      await pollJob(jobId, { signal: ctrl.signal, onStage: setStage });
+      if (ctrl.signal.aborted) return;
       await reload();
       toast.ok("完成", "内容已更新");
-    } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); setStage(""); }
-  }, [reload]);
+    } catch (e) { if (!ctrl.signal.aborted) setErr(errMsg(e)); }
+    finally { if (!ctrl.signal.aborted) { setBusy(false); setStage(""); } }
+  }, [reload, track]);
 
   useEffect(() => {
     // 等 row 加载完成才启动一次:row 没回来时 status 判不了,autostart 会漏发
@@ -63,11 +73,11 @@ export default function ClipWorkspace({ cid, mode = "mood" }: { cid: number; mod
         const { jobs } = await api.myJobs();
         hit = jobs.find((j) => j.kind === `clips-gen-${cid}` || j.kind === `clips-reexp-${cid}`);
       } catch { /* 任务列表拉不到就静默,不挡页面 */ }
-      if (hit) { await attach(hit.job_id); return; }
+      if (hit) { await attach(hit.job_id, hit.kind); return; }
       if (location.state?.autostart && row.status === "draft") {
         try {
           const r = await clipsApi.generate(cid);
-          await attach(r.job_id);
+          await attach(r.job_id, `clips-gen-${cid}`);
         } catch (e) { setErr(errMsg(e)); }
       }
     })();

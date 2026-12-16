@@ -32,7 +32,8 @@ interface DualStats {
 }
 
 function countStats(left: string, right: string): DualStats {
-  const diffs = diffParagraphs(left, right);
+  // 统计仅需段落增删改计数,跳过无用的 O(n*m) 字符级 DP 矩阵分配
+  const diffs = diffParagraphs(left, right, { withCharDiff: false });
   const s: DualStats = {
     leftParas: 0, rightParas: 0, same: 0, changed: 0, added: 0, removed: 0,
     leftChars: left.replace(/\s/g, "").length, rightChars: right.replace(/\s/g, "").length,
@@ -92,14 +93,15 @@ export default function DualTrackEditor({
 
   // 定稿在别处更新(重写任务收尾、其他窗口写回)时跟进左栏参照:
   // 右栏无未写回改动才刷新,有改动则保持进入时的快照,差异统计的基准不被中途换掉。
+  const latestChapterText = chapter.final_content || chapter.draft_content || "";
   useEffect(() => {
-    const latest = chapter.final_content || chapter.draft_content || "";
-    if (!ed.dirty && latest !== leftRef.current) {
-      leftRef.current = latest;
-      setLeftText(latest);
-      setStats(countStats(latest, ed.getDoc()));
+    if (!ed.dirty && latestChapterText !== leftRef.current) {
+      leftRef.current = latestChapterText;
+      setLeftText(latestChapterText);
+      setStats(countStats(latestChapterText, ed.getDoc()));
     }
-  });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [latestChapterText, ed.dirty]);
 
   // 卸载时清掉挂起的统计防抖计时器(挂载一次;不能挂在逐帧 effect 里,会误清在途防抖)
   useEffect(() => () => window.clearTimeout(statsTimer.current), []);

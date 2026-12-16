@@ -11,6 +11,7 @@ import {
 import { pollJob, errMsg } from "../../pollJob";
 import { toast } from "../../ui/Toaster";
 import { confirmDialog } from "../../ui/ConfirmDialog";
+import { useTaskCenter } from "../../ui/TaskCenter";
 import { chapterEstimateMin, recordGenDuration } from "./genDuration";
 import { confirmPeakPricing, ackPeakPricing, peakPricingNotice } from "../../peakPricing";
 
@@ -35,6 +36,7 @@ export function useChapterGeneration(
 ) {
   const { setErr, setCurrent, reload, setChapterNum, chapterNum, openVersions, clearAct } = deps;
   // 进行中的「生成/重写」任务:阻塞式(顶部横幅 + 锁住章级动作)。
+  const { track } = useTaskCenter();
   const [genJob, setGenJob] = useState<{ num: number; stage: string } | null>(null);
   const [genResult, setGenResult] = useState<GenerateChapterResponse | null>(null);
   // 本次生成实耗(秒,P1 成本透明:结果卡展示"用时 X 分钟");null=无当次数据
@@ -107,6 +109,7 @@ export function useChapterGeneration(
     let jobId: string;
     try {
       ({ job_id: jobId } = await api.generateChapterAsync(pid, n, genTendency, revision));
+      track({ job_id: jobId, kind: `chapter-${pid}-${n}` });
     } catch (e) {
       setErr(errMsg(e));
       setGenJob(null);
@@ -120,7 +123,7 @@ export function useChapterGeneration(
       setGenDurSec(sec);
       recordGenDuration(pid, sec);
     }
-  }, [pid, genTendency, clearAct, setErr, trackGenerate]);
+  }, [pid, genTendency, clearAct, setErr, trackGenerate, track]);
 
   // 连写发起前的确认弹窗(成本预估 + 峰时提示合一个框,不连弹);开始与续跑共用
   const confirmQueueStart = useCallback(async (nums: number[]) => {
@@ -149,6 +152,7 @@ export function useChapterGeneration(
     const t0 = Date.now();
     try {
       const { job_id } = await api.generateQueue(pid, nums, genTendency);
+      track({ job_id, kind: `chapter-${pid}-queue` });
       const r = await pollJob<GenerateQueueResult>(job_id, {
         signal: ctrl.signal,
         onStage: (stage) => setGenJob({ num: nums[0], stage }),
@@ -184,7 +188,7 @@ export function useChapterGeneration(
         await reload().catch(() => undefined);
       }
     } finally { if (!ctrl.signal.aborted) setGenJob(null); }
-  }, [pid, genTendency, reload, setErr]);
+  }, [pid, genTendency, reload, track, setErr]);
 
   const startQueue = useCallback(async () => {
     const nums = [...queuePicked].sort((a, b) => a - b);

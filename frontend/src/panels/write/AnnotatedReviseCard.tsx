@@ -3,7 +3,7 @@
 // 也可「全部接受剩余」。接受走 paraEdit 共享写回链路(段号 + 原文快照守卫),逐条 PUT content 落库。
 // 因逐条接受会改动正文,本卡以本地 chap 串起每次写回结果(而非依赖父级 re-render 时序),
 // 保证第二条接受基于第一条之后的正文,不会用旧全文覆盖回退。段落数不变(一段→一段)故段号不错位。
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ChapterDetail, RevisePair } from "../../api";
 import { emitChapterSaved } from "../../desktop";
 import { errMsg } from "../../pollJob";
@@ -34,6 +34,11 @@ export default function AnnotatedReviseCard({ pid, chapter, pairs, onSaved, onPa
   const [applyingIdx, setApplyingIdx] = useState<number | null>(null);
   const [applyingAll, setApplyingAll] = useState(false);
   const [err, setErr] = useState("");
+  // 预计算各条目的字符级 diff,避免点一条接受/拒绝时其余条目重跑 O(n*m) LCS
+  const diffOpsList = useMemo(
+    () => pairs.map((p) => (p.ok ? diffChars(p.old, p.new) : [])),
+    [pairs],
+  );
 
   const busy = applyingIdx !== null || applyingAll;
   const resolvedCount = Object.keys(resolved).length;
@@ -136,7 +141,7 @@ export default function AnnotatedReviseCard({ pid, chapter, pairs, onSaved, onPa
             <div key={i} className="revise-pair">
               <div className="rp-label">第 {p.para_idx + 1} 段 · 改动(红=删,绿=增)</div>
               <div className="rp-text diff-card">
-                <DiffText ops={diffChars(p.old, p.new)} />
+                <DiffText ops={diffOpsList[i]} />
               </div>
               {p.notes && <div className="hint revise-notes">改动说明:{p.notes}</div>}
               <div className="rp-actions">

@@ -86,8 +86,13 @@ function alignParas(O: string[], N: string[]): { o: number | null; n: number | n
 }
 
 /** 整章逐段 diff:锚定未变段落,变动区里旧/新段落成对配成 changed(字符级 diff),
- *  多出来的旧段=removed、新段=added。常见「同段数、改了几段」场景对齐精准。 */
-export function diffParagraphs(oldText: string, newText: string): ParaDiff[] {
+ *  多出来的旧段=removed、新段=added。withCharDiff=false 时跳过字符级 DP(仅统计段数用)。 */
+export function diffParagraphs(
+  oldText: string,
+  newText: string,
+  opts?: { withCharDiff?: boolean },
+): ParaDiff[] {
+  const withCharDiff = opts?.withCharDiff ?? true;
   const O = splitParas(oldText);
   const N = splitParas(newText);
   const steps = alignParas(O, N);
@@ -101,7 +106,8 @@ export function diffParagraphs(oldText: string, newText: string): ParaDiff[] {
       const oi = delBuf[t], ni = insBuf[t];
       out.push({
         status: "changed", oldIdx: oi, newIdx: ni,
-        oldText: O[oi], newText: N[ni], ops: diffChars(O[oi], N[ni]),
+        oldText: O[oi], newText: N[ni],
+        ops: withCharDiff ? diffChars(O[oi], N[ni]) : null,
       });
     }
     for (let t = k; t < delBuf.length; t++) {

@@ -33,7 +33,6 @@ import PolishCompareCard from "./write/PolishCompareCard";
 import AnnotatedReviseCard from "./write/AnnotatedReviseCard";
 import MarksReviseCards from "./write/MarksReviseCards";
 import ChapterTitleEdit from "./write/ChapterTitleEdit";
-import WriteGuide from "./write/WriteGuide";
 import ChapterDossier from "../ui/ChapterDossier";
 import NoviceChecklist from "../ui/NoviceChecklist";
 import { estimateText } from "./write/genDuration";
@@ -211,10 +210,9 @@ export default function WritePanel({ pid, outlines }: Props) {
 
       {/* ---- 主场:正文列 + 右侧 AI 窄栏(P2);移动端 AiDock 为 fixed 元素,位置无关 ---- */}
       <div className="write-body">
-      {/* ---- 主场正文列:状态卡 + 蓝图卡 + 正文(段落气泡)+ 章尾下一章卡(移动端支持左右滑切章) ---- */}
+      {/* ---- 主场正文列:精简章首卡 + 正文(段落气泡)+ 章尾下一章卡(移动端支持左右滑切章) ---- */}
       <div className="write-main" onTouchStart={onMainTouchStart} onTouchEnd={onMainTouchEnd}>
         <NoviceChecklist pid={pid} onGoto={(path) => nav(path)} />
-        <WriteGuide />
         {chapterNum !== null && (
           <ChapterDossier
             key={chapterNum}
@@ -333,7 +331,8 @@ export default function WritePanel({ pid, outlines }: Props) {
 
         {current ? (
           <>
-            {/* 章首状态卡:三态人话(冲突拍板/过目通过/大纲已变)+ 「更多」过渡入口 */}
+            {/* 章首状态卡:三态人话(冲突拍板/过目通过/大纲已变)+ 「更多」过渡入口;
+                GenResultCard 正在展示本章门禁拦截时自动避让,杜绝双胞胎拦截卡 */}
             <ChapterStatusCard
               pid={pid}
               stage={stage}
@@ -341,35 +340,30 @@ export default function WritePanel({ pid, outlines }: Props) {
               current={current}
               genBlocked={genBlocked}
               genHint={genHint}
+              hideGate={!!genResult && genResult.chapter_number === current.chapter_number && genResult.status === "quarantined"}
               onApprove={() => approve(current.chapter_number)}
               onResult={applyFreshResult}
               onAct={(a) => {
-                // P2:重写/整章优化由 AI 窄栏承接;校对/评分仍走 act= 动作卡
+                // 互斥槽:切进校对/评分卡前收起版本对比/润色/批注验收,避免同屏堆叠多张大卡
                 if (a === "revise") openDock({ mode: "revise" });
-                else setAct(a);
+                else {
+                  closeVersions();
+                  setPolishCompare(null);
+                  setReviseResult(null);
+                  setAct(a);
+                }
               }}
-              onVersions={() => { void openVersions(current.chapter_number); }}
+              onVersions={() => {
+                setAct(null);
+                setPolishCompare(null);
+                setReviseResult(null);
+                void openVersions(current.chapter_number);
+              }}
               onChanged={() => {
                 reload();
                 qc.invalidateQueries({ queryKey: qk.chapter(pid, current.chapter_number) });
               }}
             />
-
-            {/* 章首蓝图卡:默认收起一行,展开看摘要/伏笔 */}
-            {currentOutline && (
-              <details className="card card-info blueprint-card">
-                <summary>
-                  <b>本章蓝图</b> 第{currentOutline.chapter_number}章《{currentOutline.title}》
-                  <span className="badge">{currentOutline.chapter_role}</span>
-                </summary>
-                <div className="muted mt-1">{currentOutline.summary}</div>
-                <div className="meta-line">
-                  伏笔:{currentOutline.foreshadowing || "无"}
-                </div>
-                <button className="btn-sm mt-1" onClick={() => setMapOpen(true)}
-                  title="打开故事地图,纵览全书脉络与伏笔(Ctrl+M)">看全书脉络 →</button>
-              </details>
-            )}
 
               <div className="card">
                 <div className="content-head mb-2">
@@ -378,6 +372,8 @@ export default function WritePanel({ pid, outlines }: Props) {
                     <span className="content-head-meta">正文 · {current.word_count}字</span>
                     {currentBrief?.is_stale && <span className="badge err">大纲已变</span>}
                   </div>
+                  <button className="btn-sm" onClick={() => setMapOpen(true)}
+                    title="打开故事地图,纵览全书脉络与伏笔(Ctrl+M)">全书脉络</button>
                   {editorMode === "prose" && (
                     <>
                       <button className="btn-sm" disabled={genBlocked}

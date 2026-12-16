@@ -149,13 +149,13 @@ export default function App() {
     setMe(null);
   }
 
-  // 设置页里设/改/移除锁后,顶栏「锁定」入口需跟上:路由切换时顺手重探一次
+  // 设置页里设/改/移除锁后,顶栏「锁定」入口需跟上:仅 local 模式在切路由时探测(server 模式无需白发请求)
   useEffect(() => {
-    if (!me) return;
+    if (!me || !isLocal) return;
     api.mode()
       .then((m) => setHasLock(m.is_local && m.has_lock))
       .catch(() => {});
-  }, [me, location.pathname]);
+  }, [me, isLocal, location.pathname]);
 
   // 「锁定」入口:清掉本会话解锁标记,立即回到锁屏页(主界面随之整体卸载,不留内容)
   function lockNow() {
@@ -167,6 +167,12 @@ export default function App() {
   const { isMobile } = useBreakpoint();
   const [sideOpen, setSideOpen] = useState(false);
   useEffect(() => { setSideOpen(false); }, [location.pathname]);
+  // 桌面端全局侧栏紧凑态:进写作区(/project/:id/write)默认让位成 56px 图标条释放 168px 给正文;
+  // 用户手动点开关后尊重手动选择,离开项目页再自动恢复展开。
+  const inProjectWrite = /^\/project\/\d+\/write(?:\/|$)/.test(location.pathname);
+  const [sideManual, setSideManual] = useState<boolean | null>(null);
+  useEffect(() => { setSideManual(null); }, [inProjectWrite]);
+  const sideCompact = !isMobile && (sideManual ?? inProjectWrite);
 
   if (booting) {
     return <div className="auth-wrap"><span className="spin" /></div>;
@@ -235,8 +241,10 @@ export default function App() {
           桌面=常驻侧栏;移动端=精简顶条 + ☰ 全屏抽屉,组件同一份。 */}
       <div className="app-shell">
         {!isMobile && (
-          <aside className="app-side">
+          <aside className={"app-side" + (sideCompact ? " is-compact" : "")}>
             <Sidebar me={me} isLocal={isLocal} hasLock={hasLock} tokens={tokens}
+              compact={sideCompact}
+              onToggleCompact={() => setSideManual(!sideCompact)}
               onLock={lockNow} onLogout={logout} />
           </aside>
         )}

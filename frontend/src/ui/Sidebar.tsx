@@ -48,27 +48,35 @@ const FOOT_ENTRIES: Entry[] = [
   { to: "/settings", ico: "⚙︎", label: "设置" },
 ];
 
-function SideLink({ e }: { e: Entry }) {
+function SideLink({ e, compact = false }: { e: Entry; compact?: boolean }) {
   return (
-    <NavLink to={e.to}
+    <NavLink to={e.to} end={e.to === "/"}
+      title={compact ? e.label : undefined}
       className={({ isActive }) => "side-link" + (isActive ? " on" : "")}>
       <span className="side-ico">{e.ico}</span>
-      <span className="side-label">{e.label}</span>
+      {!compact && <span className="side-label">{e.label}</span>}
     </NavLink>
   );
 }
 
 // 折叠组:头部是组名+条目数+箭头;当前路由就在组内时自动展开并点亮头部
 // (避免「收起后不知道自己在哪」);用户手动点过头之后,以手动状态为准。
-function SideGroup({ title, defaultOpen, entries }: {
-  title: string; defaultOpen: boolean; entries: Entry[];
+function SideGroup({ title, defaultOpen, entries, compact = false }: {
+  title: string; defaultOpen: boolean; entries: Entry[]; compact?: boolean;
 }) {
   const loc = useLocation();
   // 组内条目首段互不重叠(scripts/promo/clips/...),startsWith 足够且能盖住子路由
   const active = entries.some((e) => loc.pathname.startsWith(e.to));
   // null = 尚未手动干预,跟随 defaultOpen/active
   const [manual, setManual] = useState<boolean | null>(null);
-  const open = manual ?? (defaultOpen || active);
+  const open = compact ? false : (manual ?? (defaultOpen || active));
+  if (compact) {
+    return (
+      <div className={"side-group" + (active ? " active" : "")}>
+        {entries.map((e) => <SideLink key={e.to} e={e} compact />)}
+      </div>
+    );
+  }
   return (
     <div className={"side-group" + (active ? " active" : "")}>
       <button type="button" className="side-group-head" aria-expanded={open}
@@ -87,58 +95,75 @@ function SideGroup({ title, defaultOpen, entries }: {
   );
 }
 
-export default function Sidebar({ me, isLocal, hasLock, tokens, onLock, onLogout }: {
+export default function Sidebar({ me, isLocal, hasLock, tokens, compact = false, onToggleCompact, onLock, onLogout }: {
   me: Me;
   isLocal: boolean;
   hasLock: boolean;
   tokens: string;
+  compact?: boolean;
+  onToggleCompact?: () => void;
   onLock: () => void;
   onLogout: () => void;
 }) {
   return (
     <>
-      <Link to="/" className="side-brand">
-        藏<span>山</span>
-        <small>AI 长篇小说工作台</small>
-      </Link>
+      <div className="side-head-row">
+        <Link to="/" className="side-brand" title={compact ? "藏山 · 我的小说" : undefined}>
+          {compact ? <>藏</> : <>藏<span>山</span><small>AI 长篇小说工作台</small></>}
+        </Link>
+        {onToggleCompact && (
+          <button
+            type="button"
+            className="side-compact-btn"
+            title={compact ? "展开全局侧栏" : "收起侧栏,给正文更多宽度"}
+            aria-label={compact ? "展开全局侧栏" : "收起侧栏"}
+            onClick={onToggleCompact}
+          >
+            {compact ? "»" : "«"}
+          </button>
+        )}
+      </div>
 
       <nav className="side-nav">
-        <SideLink e={MAIN} />
-        <SideLink e={{ to: "/original-drama", ico: "🎬", label: "原创漫剧" }} />
-        {GROUPS.map((g) => <SideGroup key={g.title} {...g} />)}
+        <SideLink e={MAIN} compact={compact} />
+        <SideLink e={{ to: "/original-drama", ico: "🎬", label: "原创漫剧" }} compact={compact} />
+        {GROUPS.map((g) => <SideGroup key={g.title} {...g} compact={compact} />)}
         <div className="side-sep" role="presentation" />
-        {FOOT_ENTRIES.map((e) => <SideLink key={e.to} e={e} />)}
+        {FOOT_ENTRIES.map((e) => <SideLink key={e.to} e={e} compact={compact} />)}
         {!isLocal && me.is_admin && (
           <NavLink to="/admin"
+            title={compact ? "管理" : undefined}
             className={({ isActive }) => "side-link" + (isActive ? " on" : "")}>
             <span className="side-ico">🛡️</span>
-            <span className="side-label">管理</span>
+            {!compact && <span className="side-label">管理</span>}
           </NavLink>
         )}
       </nav>
 
       {/* 任务中心常驻:后台在跑的任务(连写/出片)随时可回来看进度 */}
-      <div className="side-tasks"><TaskCenterBadge /></div>
+      {!compact && <div className="side-tasks"><TaskCenterBadge /></div>}
 
-      <div className="side-foot">
-        {tokens && <div className="side-usage" title="累计 LLM 用量">{tokens}</div>}
-        {isLocal && hasLock && (
-          <button className="side-mini" title="立即锁定,需输入密码才能重新进入" onClick={onLock}>🔒 锁定</button>
-        )}
-        {/* 桌面单机:GitHub 经后端 open-link 交系统浏览器(WebView2 不开新标签页) */}
-        <a className="side-mini" href={GH_URL}
-          onClick={(e) => {
-            if (!isLocal) return;
-            e.preventDefault();
-            api.openLink(GH_URL).catch(() => {});
-          }}>GitHub ↗</a>
-        {!isLocal && (
-          <>
-            <span className="side-user" title={me.is_admin ? "管理员" : "用户"}>{me.username}</span>
-            <button className="side-mini" onClick={onLogout}>退出</button>
-          </>
-        )}
-      </div>
+      {!compact && (
+        <div className="side-foot">
+          {tokens && <div className="side-usage" title="累计 LLM 用量">{tokens}</div>}
+          {isLocal && hasLock && (
+            <button className="side-mini" title="立即锁定,需输入密码才能重新进入" onClick={onLock}>🔒 锁定</button>
+          )}
+          {/* 桌面单机:GitHub 经后端 open-link 交系统浏览器(WebView2 不开新标签页) */}
+          <a className="side-mini" href={GH_URL}
+            onClick={(e) => {
+              if (!isLocal) return;
+              e.preventDefault();
+              api.openLink(GH_URL).catch(() => {});
+            }}>GitHub ↗</a>
+          {!isLocal && (
+            <>
+              <span className="side-user" title={me.is_admin ? "管理员" : "用户"}>{me.username}</span>
+              <button className="side-mini" onClick={onLogout}>退出</button>
+            </>
+          )}
+        </div>
+      )}
     </>
   );
 }

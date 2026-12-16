@@ -1,6 +1,7 @@
 // hooks/queries.ts
 // React Query hooks:替代手动 useState + reload() 模式。
 // 所有项目级数据通过 query keys 管理缓存,mutation 后 invalidate 对应 key 即可刷新。
+import { useCallback } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
 
@@ -107,10 +108,10 @@ export function useCharacters(pid: number) {
 
 // =============== Invalidation Helper ===============
 
-/** 返回一个函数,调用后刷新该项目的所有缓存数据(替代旧的 reload 回调)。 */
+/** 返回一个引用稳定的函数,调用后刷新该项目的所有缓存数据(避免触发下游 useCallback 连锁失效)。 */
 export function useInvalidateProject(pid: number) {
   const qc = useQueryClient();
-  return async () => {
+  return useCallback(async () => {
     await Promise.all([
       qc.invalidateQueries({ queryKey: ["project", pid] }),
       qc.invalidateQueries({ queryKey: ["architecture", pid] }),
@@ -118,5 +119,5 @@ export function useInvalidateProject(pid: number) {
       qc.invalidateQueries({ queryKey: ["chapters", pid] }),
       qc.invalidateQueries({ queryKey: ["characters", pid] }),
     ]);
-  };
+  }, [qc, pid]);
 }

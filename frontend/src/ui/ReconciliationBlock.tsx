@@ -5,6 +5,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../api";
+import { qk } from "../hooks/queries";
 import { errMsg } from "../pollJob";
 import { toast } from "../ui/Toaster";
 
@@ -38,6 +39,8 @@ export default function ReconciliationBlock({ pid, n }: { pid: number; n: number
         rejected_relation_ids: rejectedIds,
       });
       await qc.invalidateQueries({ queryKey: ["reconciliation", pid, n] });
+      await qc.invalidateQueries({ queryKey: qk.characters(pid) });
+      await qc.invalidateQueries({ queryKey: qk.dossier(pid, n) });
       toast.ok("对账完成", `确认 ${confirmedIds.length} 条,否决 ${rejectedIds.length} 条`);
     } catch (e) {
       toast.err("对账操作失败", errMsg(e));

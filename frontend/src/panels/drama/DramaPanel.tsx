@@ -106,7 +106,7 @@ export default function DramaPanel({ pid }: Props) {
       <DramaGuide />
 
       <StepBar steps={steps} anchorPrefix="drama-step" allDone={<>
-        五步都走完了 👏 导出拍摄手册,照下面的「出片指引」去出图/配音/剪辑;
+        六步都走完了 👏 导出拍摄手册,照下面的「出片指引」去出图/配音/剪辑;
         想做下一批章节就回 ③ 换个章节范围再切集。
       </>} />
 
@@ -132,6 +132,7 @@ export default function DramaPanel({ pid }: Props) {
               onSelect={setSelectedId} />
           </div>
           <div id="drama-step-episode">
+            <div id="drama-step-shoot" />
             {selectedId !== null ? (
               <EpisodeDetail pid={pid} eid={selectedId}
                 hasStyle={!!style?.style_cn}

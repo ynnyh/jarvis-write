@@ -5,9 +5,11 @@
 // 挂载即开扫(父级在用户确认后才挂载本组件);扫描结果由后端回显权威 diff,
 // 生成提案时原样传回,前端不做二次 diff。
 import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   api, ChapterDetail, SettingChange, SettingPatchResult, SettingScanResult,
 } from "../api";
+import { qk } from "../hooks/queries";
 import { emitChapterSaved } from "../desktop";
 import { errMsg } from "../pollJob";
 import { toast } from "../ui/Toaster";
@@ -75,9 +77,13 @@ export default function SettingCascade({ pid, oldText, newText, presetChanges, o
     } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   }
 
-  // 单章验收卡收起:该章有被接受的修改 → 自动触发重抽取(每章一次),同步圣经/摘要
+  const qc = useQueryClient();
+  // 单章验收卡收起:该章有被接受的修改 → 失效缓存 + 自动触发重抽取(每章一次),同步圣经/摘要
   function onChapterClosed(chapterNumber: number, hadAccepted: boolean) {
     if (hadAccepted) {
+      void qc.invalidateQueries({ queryKey: qk.chapter(pid, chapterNumber) });
+      void qc.invalidateQueries({ queryKey: qk.chapters(pid) });
+      void qc.invalidateQueries({ queryKey: qk.dossier(pid, chapterNumber) });
       api.reExtractAsync(pid, chapterNumber)
         .then(() => toast.ok(`第 ${chapterNumber} 章已更新`, "正在后台重抽设定事实与摘要,同步故事圣经"))
         .catch(() => toast.err("重抽取未启动", `第 ${chapterNumber} 章正文已改好,可稍后在审核报告手动重抽`));

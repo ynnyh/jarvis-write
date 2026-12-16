@@ -45,11 +45,16 @@ describe("jobLabel", () => {
     expect(jobLabel("inspire-2")).toBe("灵感方案");
   });
 
-  it("短片任务:clips-gen / clips-reexp 带条号也能出人话标签", () => {
+  it("短片与多工坊任务:新工坊与开书全链均有清晰人话标签", () => {
     expect(jobLabel("clips-gen-3")).toBe("短片·产出本子");
     expect(jobLabel("clips-reexp-3")).toBe("短片·重拍分镜");
-    // inspire 前缀规则在前,但不能把 clips-* 吞进去(两个前缀不相交,守一手)
     expect(jobLabel("clips-gen-12")).toBe("短片·产出本子");
+    expect(jobLabel("sample-chain-7")).toBe("开书·样稿试读链");
+    expect(jobLabel("full-chain-7")).toBe("开书·全书铺链");
+    expect(jobLabel("promo-board-5")).toBe("宣传片工坊");
+    expect(jobLabel("anime-shots-2")).toBe("动画短剧工坊");
+    expect(jobLabel("birthday-gen-9")).toBe("生日祝福工坊");
+    expect(jobLabel("render:drama:shot:11")).toBe("本站出片渲染");
   });
 
   it("未识别的 kind 原样返回(兜底,不抛错)", () => {

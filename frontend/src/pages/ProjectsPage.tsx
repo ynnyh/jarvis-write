@@ -1,6 +1,7 @@
-// 项目列表;新建走 /new 创作起步流(建书即建草稿,五步走到点火)
-import { useEffect, useRef, useState } from "react";
+// 项目列表(作家书房驾驶舱):新建走 /new 创作起步流,支持状态筛选、骨架态、书脊书卡与「更多」收纳菜单
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import * as Dialog from "@radix-ui/react-dialog";
 import { api, Project, ProjectTodo, SequelDirection } from "../api";
 import TitleSuggest from "../components/TitleSuggest";
 import RetrospectiveDialog from "../panels/RetrospectiveDialog";
@@ -13,8 +14,13 @@ import { wizKeys } from "./onboarding/storage";
 // 项目状态英文值 → 中文徽标(未知值原样兜底)
 const PROJECT_STATUS_CN: Record<string, string> = { draft: "草稿", writing: "连载中" };
 
+type ShelfFilter = "all" | "writing" | "draft" | "finished";
+
 export default function ProjectsPage() {
   const [projects, setProjects] = useState<Project[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState<ShelfFilter>("all");
+  const [menuId, setMenuId] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   // 首页驾驶舱(docs/19 中期):跨书聚合「今天该干什么」;失败静默(卡片降级无待办行)
@@ -23,6 +29,19 @@ export default function ProjectsPage() {
     api.dashboard().then((d) => setTodos(d.projects)).catch(() => undefined);
   }, [projects.length]);
   const nav = useNavigate();
+
+  // 点击页面空白或按 Esc 自动收起书卡「更多」菜单
+  useEffect(() => {
+    if (menuId === null) return;
+    const onDocClick = () => setMenuId(null);
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMenuId(null); };
+    window.addEventListener("click", onDocClick);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("click", onDocClick);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [menuId]);
 
   // 整本导入(TXT/DOCX):选文件 + 可改书名,后端解析分卷/章节建为新项目
   const [importOpen, setImportOpen] = useState(false);
@@ -50,8 +69,37 @@ export default function ProjectsPage() {
   const [editTitle, setEditTitle] = useState("");
 
   useEffect(() => {
-    api.listProjects().then(setProjects).catch((e) => setErr(errMsg(e)));
+    let alive = true;
+    setLoading(true);
+    api.listProjects()
+      .then((list) => { if (alive) setProjects(list); })
+      .catch((e) => { if (alive) setErr(errMsg(e)); })
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
   }, []);
+
+  const shelfStats = useMemo(() => {
+    let writing = 0; let draft = 0; let finished = 0; let totalWords = 0;
+    for (const p of projects) {
+      totalWords += p.total_words ?? 0;
+      if (p.finished) finished++;
+      else if (p.setup_state || p.status === "draft") draft++;
+      else writing++;
+    }
+    return { writing, draft, finished, totalWords };
+  }, [projects]);
+
+  const visibleProjects = useMemo(() => {
+    if (filter === "all") return projects;
+    if (filter === "finished") return projects.filter((p) => !!p.finished);
+    if (filter === "draft") return projects.filter((p) => !p.finished && (!!p.setup_state || p.status === "draft"));
+    return projects.filter((p) => !p.finished && !p.setup_state && p.status !== "draft");
+  }, [projects, filter]);
+
+  const topTodo = useMemo(
+    () => todos.find((t) => !!t.suggestion && projects.some((p) => p.id === t.project_id)),
+    [todos, projects],
+  );
 
   function openSequel(p: Project) {
     setSequelFor(p);
@@ -211,15 +259,16 @@ export default function ProjectsPage() {
         </div>
       </div>
 
-      {importOpen && (
-        <div className="dlg-overlay" onClick={() => !importing && setImportOpen(false)}>
-          <div className="dlg-content" onClick={(e) => e.stopPropagation()}>
-            <h2 className="dlg-title">导入旧书</h2>
-            <p className="dlg-body">
+      <Dialog.Root open={importOpen} onOpenChange={(open) => { if (!open && !importing) setImportOpen(false); }}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="dlg-overlay" />
+          <Dialog.Content className="dlg-content">
+            <Dialog.Title className="dlg-title">导入旧书</Dialog.Title>
+            <Dialog.Description className="dlg-body">
               支持 .txt / .docx(≤120MB,约四千万字——千万字体量的超长篇也能整本进)。
               自动识别分卷与章节标题(第X章/序章/番外/后记…),没有章标题就按段落长度切章;
               导入的正文按「已定稿」入库,可直接阅读、检索、跑已有书翻新,也能一键开续集。
-            </p>
+            </Dialog.Description>
             <div className="actions mt-2" style={{ flexDirection: "column", alignItems: "stretch" }}>
               <input
                 type="file"
@@ -241,20 +290,21 @@ export default function ProjectsPage() {
                 {importing ? "解析导入中…" : "开始导入"}
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
 
-      {sequelFor && (
-        <div className="dlg-overlay" onClick={() => !sequelBusy && setSequelFor(null)}>
-          <div className="dlg-content" onClick={(e) => e.stopPropagation()}>
-            <h2 className="dlg-title">开续集 · 承《{sequelFor.title}》</h2>
-            <p className="dlg-body">
+      <Dialog.Root open={!!sequelFor} onOpenChange={(open) => { if (!open && !sequelBusy) setSequelFor(null); }}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="dlg-overlay" />
+          <Dialog.Content className="dlg-content dlg-scroll">
+            <Dialog.Title className="dlg-title">开续集 · 承《{sequelFor?.title}》</Dialog.Title>
+            <Dialog.Description className="dlg-body">
               新书自动继承这部书的文风倾向、核心梗与人物档案(架构沿用;导入的书由
               AI 依前情起草,可改);前作分析会把<b>前情提要</b>(上一部讲了什么)和
               <b>文风技法画像</b>(怎么写的)注入续集,每章字数按前作实际篇幅对齐。
               先选一个第二部的方向:
-            </p>
+            </Dialog.Description>
 
             {/* 方向卡:AI 依据前作出 8 张,选一张或整批重摇;也可手填覆盖 */}
             {dirBusy ? (
@@ -306,9 +356,9 @@ export default function ProjectsPage() {
                 {sequelBusy ? "创建中…" : "创建续集"}
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
 
       {retroFor && (
         <RetrospectiveDialog
@@ -317,117 +367,198 @@ export default function ProjectsPage() {
         />
       )}
 
-      <div className="proj-grid">
-        {projects.map((p) => (
-          <div key={p.id} className="proj-card">
-            {editingId === p.id ? (
-              <div className="proj-rename">
-                <input
-                  type="text"
-                  value={editTitle}
-                  autoFocus
-                  maxLength={100}
-                  onChange={(e) => setEditTitle(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") saveRename(p.id);
-                    if (e.key === "Escape") setEditingId(null);
-                  }}
-                />
-                <div className="actions mt-2">
-                  <button className="btn-sm primary" disabled={busy} onClick={() => saveRename(p.id)}>保存</button>
-                  <button className="btn-sm" disabled={busy} onClick={() => setEditingId(null)}>取消</button>
-                  <TitleSuggest topic={p.topic} genre={p.genre} projectId={p.id} onPick={setEditTitle} />
+      {/* 作家书房驾驶舱:聚合统计 + 状态筛选 + 今日首条待办快达 */}
+      {!loading && projects.length > 0 && (
+        <div className="desk-strip">
+          <div className="desk-filters" role="tablist" aria-label="按状态筛选书架">
+            {([
+              ["all", `全部 ${projects.length}`],
+              ["writing", `连载中 ${shelfStats.writing}`],
+              ["draft", `草稿 ${shelfStats.draft}`],
+              ["finished", `完本 ${shelfStats.finished}`],
+            ] as [ShelfFilter, string][]).map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                className={"desk-pill" + (filter === k ? " on" : "")}
+                onClick={() => setFilter(k)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="desk-meta">
+            {shelfStats.totalWords > 0 && (
+              <span className="muted">累计 {(shelfStats.totalWords / 10000).toFixed(1)} 万字</span>
+            )}
+            {topTodo && (
+              <button
+                type="button"
+                className="btn-sm desk-todo-quick"
+                onClick={() => nav(topTodo.path ?? `/project/${topTodo.project_id}`)}
+              >
+                今日待办:{topTodo.title} · {topTodo.suggestion} →
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {err && !importOpen && !sequelFor && <div className="notice notice-err mb-3">{err}</div>}
+
+      {loading ? (
+        <div className="proj-grid" aria-busy="true" aria-label="加载书架中">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="proj-card proj-card-skel">
+              <div className="proj-spine skel-box" />
+              <div className="proj-body">
+                <div className="skel-line skel-w60" />
+                <div className="skel-line skel-w90" />
+                <div className="skel-line skel-w40" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="proj-grid">
+          {visibleProjects.map((p) => {
+            const firstChar = (p.title || "书").trim().charAt(0) || "书";
+            const spineCls = "proj-spine" + (p.finished ? " is-done" : p.setup_state ? " is-draft" : "");
+            const menuOpen = menuId === p.id;
+            return (
+              <div key={p.id} className="proj-card">
+                <div className={spineCls} aria-hidden="true">
+                  <span className="proj-spine-char">{firstChar}</span>
+                  {p.finished && <span className="proj-spine-mark">完</span>}
+                </div>
+
+                <div className="proj-body">
+                  {editingId === p.id ? (
+                    <div className="proj-rename">
+                      <input
+                        type="text"
+                        value={editTitle}
+                        autoFocus
+                        maxLength={100}
+                        onChange={(e) => setEditTitle(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") saveRename(p.id);
+                          if (e.key === "Escape") setEditingId(null);
+                        }}
+                      />
+                      <div className="actions mt-2">
+                        <button className="btn-sm primary" disabled={busy} onClick={() => saveRename(p.id)}>保存</button>
+                        <button className="btn-sm" disabled={busy} onClick={() => setEditingId(null)}>取消</button>
+                        <TitleSuggest topic={p.topic} genre={p.genre} projectId={p.id} onPick={setEditTitle} />
+                      </div>
+                    </div>
+                  ) : p.setup_state ? (
+                    // 未完成起步流的草稿:引导继续
+                    <Link to={`/new/${p.id}/${p.setup_state}`} className="proj-main">
+                      <h2 className="proj-title">{p.title}
+                        <span className="badge badge-draft">创建未完成</span>
+                      </h2>
+                      <div className="proj-meta">{p.topic || "还没定概念"} · 继续创建 →</div>
+                    </Link>
+                  ) : (
+                    <div className="proj-main-wrap">
+                      <Link to={`/project/${p.id}`} className="proj-main">
+                        <h2 className="proj-title">{p.title}
+                          <span className="badge">{PROJECT_STATUS_CN[p.status] ?? p.status}</span>
+                          {p.finished && <span className="badge badge-finished">完本</span>}
+                          {p.genre && <span className="badge">{p.genre}</span>}
+                        </h2>
+                        <div className="proj-meta">
+                          {p.topic || "(未填主题)"}
+                        </div>
+                        <div className="proj-progress">
+                          <div className="pp-bar">
+                            <div className="pp-fill" style={{
+                              width: `${Math.min(100, Math.round(((p.written_chapters ?? 0) / Math.max(1, p.target_chapters)) * 100))}%`,
+                            }} />
+                          </div>
+                          <span className="pp-text">
+                            {p.written_chapters ?? 0}/{p.target_chapters} 章
+                            {(p.total_words ?? 0) > 0 && ` · ${((p.total_words ?? 0) / 10000).toFixed(1)} 万字`}
+                          </span>
+                        </div>
+                      </Link>
+                      {(() => {
+                        const todo = todos.find((t) => t.project_id === p.id);
+                        if (!todo?.suggestion) return null;
+                        return (
+                          <button type="button" className="proj-todo"
+                            onClick={(e) => { e.stopPropagation(); nav(todo.path ?? `/project/${p.id}`); }}>
+                            <span className="badge warn">待办</span> {todo.suggestion} →
+                          </button>
+                        );
+                      })()}
+                    </div>
+                  )}
+
+                  <div className="proj-actions">
+                    {p.setup_state
+                      ? <Link to={`/new/${p.id}/${p.setup_state}`} className="proj-go">继续创建 →</Link>
+                      : <Link to={`/project/${p.id}`} className="proj-go">继续写作 →</Link>}
+                    <div className="proj-more-wrap" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        className="btn-sm proj-more-btn"
+                        aria-label={`更多操作 · ${p.title}`}
+                        aria-expanded={menuOpen}
+                        onClick={() => setMenuId(menuOpen ? null : p.id)}
+                      >⋯ 更多</button>
+                      {menuOpen && (
+                        <div className="proj-more-menu" role="menu">
+                          {(p.written_chapters ?? 0) > 0 && (
+                            <button type="button" role="menuitem"
+                              title="基于这部书开续集:继承文风/架构/人物,前情提要自动带进新书"
+                              onClick={() => { setMenuId(null); openSequel(p); }}>开续集</button>
+                          )}
+                          {(p.written_chapters ?? 0) > 0 && (
+                            <button type="button" role="menuitem"
+                              title="复盘这部书:提炼文风与教训,下一本开书时带上"
+                              onClick={() => { setMenuId(null); setRetroFor(p); }}>复盘</button>
+                          )}
+                          <button type="button" role="menuitem"
+                            disabled={p.finished || busy}
+                            title={p.finished ? "已完本,需先取消完本才能重命名" : undefined}
+                            onClick={() => { setMenuId(null); startRename(p); }}>重命名</button>
+                          <button type="button" role="menuitem"
+                            disabled={busy}
+                            onClick={() => { setMenuId(null); void toggleFinished(p); }}>
+                            {p.finished ? "取消完本" : "标完本"}
+                          </button>
+                          <button type="button" role="menuitem"
+                            className={p.finished ? "" : "danger"}
+                            disabled={p.finished || busy}
+                            title={p.finished ? "已完本,需先取消完本才能删除" : undefined}
+                            onClick={() => { setMenuId(null); void startDelete(p); }}>
+                            {p.finished ? "已锁定" : "删除"}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 </div>
               </div>
-            ) : p.setup_state ? (
-              // 未完成起步流的草稿:引导继续
-              <Link to={`/new/${p.id}/${p.setup_state}`} className="proj-main">
-                <h2 className="proj-title">{p.title}
-                  <span className="badge badge-draft">创建未完成</span>
-                </h2>
-                <div className="proj-meta">{p.topic || "还没定概念"} · 继续创建 →</div>
-              </Link>
-            ) : (
-              <div className="proj-main-wrap">
-                <Link to={`/project/${p.id}`} className="proj-main">
-                  <h2 className="proj-title">{p.title}
-                    <span className="badge">{PROJECT_STATUS_CN[p.status] ?? p.status}</span>
-                    {p.finished && <span className="badge badge-finished">完本</span>}
-                    {p.genre && <span className="badge">{p.genre}</span>}
-                  </h2>
-                  <div className="proj-meta">
-                    {p.topic || "(未填主题)"}
-                  </div>
-                  <div className="proj-progress">
-                    <div className="pp-bar">
-                      <div className="pp-fill" style={{
-                        width: `${Math.min(100, Math.round(((p.written_chapters ?? 0) / Math.max(1, p.target_chapters)) * 100))}%`,
-                      }} />
-                    </div>
-                    <span className="pp-text">
-                      {p.written_chapters ?? 0}/{p.target_chapters} 章
-                      {(p.total_words ?? 0) > 0 && ` · ${((p.total_words ?? 0) / 10000).toFixed(1)} 万字`}
-                    </span>
-                  </div>
-                </Link>
-                {(() => {
-                  const todo = todos.find((t) => t.project_id === p.id);
-                  if (!todo?.suggestion) return null;
-                  return (
-                    <button type="button" className="proj-todo"
-                      onClick={(e) => { e.stopPropagation(); nav(todo.path ?? `/project/${p.id}`); }}>
-                      <span className="badge warn">待办</span> {todo.suggestion} →
-                    </button>
-                  );
-                })()}
-              </div>
-            )}
-
-            <div className="proj-actions">
-              {p.setup_state
-                ? <Link to={`/new/${p.id}/${p.setup_state}`} className="proj-go">继续创建 →</Link>
-                : <Link to={`/project/${p.id}`} className="proj-go">进入 →</Link>}
-              {(p.written_chapters ?? 0) > 0 && (
-                <button
-                  className="btn-sm"
-                  title="基于这部书开续集:继承文风/架构/人物,前情提要自动带进新书"
-                  onClick={() => openSequel(p)}
-                >开续集</button>
-              )}
-              {(p.written_chapters ?? 0) > 0 && (
-                <button
-                  className="btn-sm"
-                  title="复盘这部书:提炼文风与教训,下一本开书时带上(可在设置里开关或删除)"
-                  onClick={() => setRetroFor(p)}
-                >复盘</button>
-              )}
-              <button
-                className="btn-sm"
-                disabled={p.finished || busy}
-                title={p.finished ? "已完本,需先取消完本才能重命名" : undefined}
-                onClick={() => startRename(p)}
-              >重命名</button>
-              <button
-                className={`btn-sm ${p.finished ? "" : "danger"}`}
-                disabled={p.finished || busy}
-                title={p.finished ? "已完本,需先取消完本才能删除" : undefined}
-                onClick={() => startDelete(p)}
-              >{p.finished ? "已锁定" : "删除"}</button>
-              <button className="btn-sm" disabled={busy} onClick={() => toggleFinished(p)}>
-                {p.finished ? "取消完本" : "标完本"}
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
-      {!projects.length && (
+            );
+          })}
+        </div>
+      )}
+      {!loading && !projects.length && (
         <EmptyState>
           还没有项目。点右上角「新建小说」,一句话灵感开始:
           定概念 → 铺蓝图 → 写第一章,全程 AI 铺路、你拍板。
           第一次用可先看 <Link to="/help">「使用指南」</Link>。
         </EmptyState>
       )}
-      {err && <div className="msg-err">{err}</div>}
+      {!loading && projects.length > 0 && !visibleProjects.length && (
+        <EmptyState>
+          当前筛选下没有作品。
+          <button type="button" className="btn-sm ml-2" onClick={() => setFilter("all")}>查看全部</button>
+        </EmptyState>
+      )}
     </>
   );
 }

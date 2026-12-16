@@ -3,7 +3,9 @@
 // pendingSync=保存后待用户确认是否同步的章号(小幅修改可跳过)。triggerSync 自带去重(同章在跑不重起,
 // 与后端去重一致);reconnectSync 供挂载重连遗留任务(切走再回来)。从 WritePanel 状态中枢抽出(拆分技术债)。
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api";
+import { qk } from "../../hooks/queries";
 import { pollJob, errMsg } from "../../pollJob";
 import { toast } from "../../ui/Toaster";
 
@@ -11,6 +13,7 @@ import { toast } from "../../ui/Toaster";
 type RunningJob = { job_id: string; kind: string; stage: string };
 
 export function useConsistencySync(pid: number) {
+  const qc = useQueryClient();
   // 进行中的同步任务角标:key=章号,value=当前阶段文案(非阻塞)
   const [syncJobs, setSyncJobs] = useState<Map<number, string>>(new Map());
   // 保存正文后待用户确认是否同步的章号列表(多章并存:手改一章、批修另几章,
@@ -53,7 +56,13 @@ export function useConsistencySync(pid: number) {
         signal: ctrl.signal,
         onStage: (stage) => setSyncStage(num, stage),
       });
-      if (!ctrl.signal.aborted) toast.ok(`第 ${num} 章一致性同步完成`);
+      if (!ctrl.signal.aborted) {
+        // 同步完成后失效人物/作战图/对账缓存,让实体 hover 卡与作战图立见最新抽取结果
+        void qc.invalidateQueries({ queryKey: qk.characters(pid) });
+        void qc.invalidateQueries({ queryKey: qk.dossier(pid, num) });
+        void qc.invalidateQueries({ queryKey: ["reconciliation", pid, num] });
+        toast.ok(`第 ${num} 章一致性同步完成`);
+      }
     } catch (e) {
       if (!ctrl.signal.aborted) {
         const msg = errMsg(e);
@@ -64,7 +73,7 @@ export function useConsistencySync(pid: number) {
         }
       }
     } finally { if (!ctrl.signal.aborted) clearSync(num); }
-  }, [pid, setSyncStage, clearSync, dismissSync]);
+  }, [pid, qc, setSyncStage, clearSync, dismissSync]);
 
   // 挂载重连:接上遗留的多章并发同步任务(切走再回来的场景),已在跟踪的不重复接。
   const reconnectSync = useCallback((jobs: RunningJob[]) => {

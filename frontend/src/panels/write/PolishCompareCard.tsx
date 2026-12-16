@@ -3,7 +3,7 @@
 // + 两种看法切换:①看改动(diffParagraphs 逐段字符级 diff,红删绿增,默认)②编辑微调(左原文只读、
 // 右润色稿可改)→ [应用写回定稿](有违规禁用)/[放弃]。
 // 与原 PolishPanel 一致:应用只写回定稿,不自动同步一致性引擎(润色锁情节、不动情节)。
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, api, flavorTitle, PolishResult } from "../../api";
 import { qk, useInvalidateProject } from "../../hooks/queries";
@@ -33,6 +33,10 @@ export default function PolishCompareCard({
   const [showDiff, setShowDiff] = useState(true);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const paraDiffs = useMemo(
+    () => (showDiff ? diffParagraphs(original, polishedDraft) : []),
+    [showDiff, original, polishedDraft],
+  );
   // 应用时后端并发校验:正文在优化期间被手改过 → 409,置此标记浮出显性冲突条(而非静默覆盖/当普通报错)
   const [conflict, setConflict] = useState(false);
 
@@ -79,7 +83,7 @@ export default function PolishCompareCard({
           <div className="rp-label">
             逐段改动(红=删,绿=增;{original.length}→{polishedDraft.length}字)
           </div>
-          {diffParagraphs(original, polishedDraft).map((d, i) => (
+          {paraDiffs.map((d, i) => (
             <p key={i} className={"pd-para pd-" + d.status}>
               {d.status === "same" && d.newText}
               {d.status === "changed" && d.ops && <DiffText ops={d.ops} />}

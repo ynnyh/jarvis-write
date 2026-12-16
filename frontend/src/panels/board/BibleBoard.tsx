@@ -1,5 +1,6 @@
 // 故事圣经·时间机:查看任意章节时刻的世界状态(按实体聚合有效事实)(拆自 BoardPanel.tsx)。
 import { useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { api, BibleSnapshot, FactOut } from "../../api";
 import { IMP_BADGE, Props } from "./shared";
 import { errMsg } from "../../pollJob";
@@ -11,6 +12,7 @@ import { errMsg } from "../../pollJob";
 const TYPE_LABEL: Record<string, string> = { possession: "持有", ability: "会/能" };
 
 export default function BibleBoard({ pid, outlines }: Props) {
+  const nav = useNavigate();
   const maxCh = outlines.length ? Math.max(...outlines.map((o) => o.chapter_number)) : 1;
   const [atChapter, setAtChapter] = useState(maxCh);
   // 输入框用字符串保存原始输入(允许清空重输),仅在解析合法时才切换章节时刻
@@ -49,6 +51,13 @@ export default function BibleBoard({ pid, outlines }: Props) {
         <span className="muted">章时刻 · {bible?.entities_count ?? 0} 实体 / {bible?.facts.length ?? 0} 条有效事实</span>
       </div>
       {err && <div className="msg-err mt-2">{err}</div>}
+      {/* 闭环快捷入口:从门禁「去改设定」跳进来时不再面对纯只读页发懵,一键直达可编辑入口与返回写作 */}
+      <div className="actions mt-2">
+        <span className="hint grow">想修改或删除抽错的人物事实、调整世界观硬规则?</span>
+        <button type="button" className="btn-sm" onClick={() => nav(`/project/${pid}/book?tab=characters`)}>去人物卡改/删事实</button>
+        <button type="button" className="btn-sm" onClick={() => nav(`/project/${pid}/settings`)}>改世界观硬规则 / 梗卡</button>
+        <button type="button" className="btn-sm primary" onClick={() => nav(`/project/${pid}/write`)}>改好了,返回写作 →</button>
+      </div>
       <div className="mt-3">
         {[...byEntity.entries()].map(([entity, facts]) => (
           <div key={entity} className="entity">

@@ -68,6 +68,13 @@ export default function SeriesWorkspace({ sid, workspace = "anime" }: { sid: num
   return (
     <>
       <div className="page-head anime-series-head">
+        <button
+          type="button"
+          className="btn-sm"
+          onClick={() => nav(workspace === "original" ? "/original-drama" : "/anime")}
+        >
+          ← 返回列表
+        </button>
         <h1>{series.title}</h1>
         {workspace === "original" && <span className="badge">原创漫剧</span>}
         <span className="badge mute">{series.genre_label}</span>

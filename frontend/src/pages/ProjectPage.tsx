@@ -55,20 +55,34 @@ const PRODUCTION_TABS: { key: BookTab; label: string }[] = [
   { key: "drama", label: "漫剧" },
   { key: "clips", label: "投流" },
 ];
-const BOOK_TABS: { key: BookTab; label: string }[] = [
-  { key: "overview", label: "概览" },
-  { key: "characters", label: "人物" },
-  { key: "graph", label: "图谱" },
-  { key: "bible", label: "故事圣经" },
-  { key: "timeline", label: "时间线" },
-  { key: "plotmap", label: "推进图" },
-  { key: "foreshadow", label: "伏笔" },
-  { key: "motifs", label: "桥段" },
-  { key: "health", label: "成书体检" },
-  ...PRODUCTION_TABS,
-  { key: "audit", label: "体检" },
-  { key: "refresh", label: "翻新" },
+const BOOK_TAB_GROUPS: { title: string; tabs: { key: BookTab; label: string }[] }[] = [
+  {
+    title: "档案与设定",
+    tabs: [
+      { key: "overview", label: "概览" },
+      { key: "characters", label: "人物" },
+      { key: "graph", label: "图谱" },
+      { key: "bible", label: "故事圣经" },
+      { key: "timeline", label: "时间线" },
+      { key: "plotmap", label: "推进图" },
+      { key: "foreshadow", label: "伏笔" },
+      { key: "motifs", label: "桥段" },
+    ],
+  },
+  {
+    title: "质量与翻新",
+    tabs: [
+      { key: "health", label: "成书体检" },
+      { key: "audit", label: "审核体检" },
+      { key: "refresh", label: "批量翻新" },
+    ],
+  },
+  {
+    title: "衍生与发布",
+    tabs: PRODUCTION_TABS,
+  },
 ];
+const BOOK_TABS: { key: BookTab; label: string }[] = BOOK_TAB_GROUPS.flatMap((g) => g.tabs);
 
 // 项目状态英文值 → 中文徽标(未知值原样兜底)
 const PROJECT_STATUS_CN: Record<string, string> = { draft: "草稿", writing: "连载中" };
@@ -223,6 +237,9 @@ export default function ProjectPage() {
   const [readingBook, setReadingBook] = useState(false);
   // 重来向导:写差了想从头重来时的跨层决策对话框(状态在组件内,导航回调在渲染处内联接线)
   const [reworkOpen, setReworkOpen] = useState(false);
+  // 写作区「正文即界面」减负开关:write 模式下默认收起大块 stat-strip 与 BookStatus,
+  // 仅当有旧版失配或作者主动展开时显示,把首屏还给正文。
+  const [writeMetaOpen, setWriteMetaOpen] = useState(false);
 
   // 当前区来自 URL;非法值当作未指定(旧八步值在渲染期重定向,见下方 legacyTarget)
   const zone: Zone | null = VALID_ZONES.includes(stepParam as Zone)
@@ -470,20 +487,25 @@ export default function ProjectPage() {
             )}
             {zone === "book" && (
               <div className="pj-subs">
-                {BOOK_TABS.map((t) => {
-                  // 分期 reveal:0 章时制片向三页签折叠为一个锁定 chip
-                  const isProduction = (PRODUCTION_TABS as { key: BookTab }[]).some((pt) => pt.key === t.key);
-                  const locked = isProduction && writtenCount === 0;
-                  if (locked && t.key !== "publish") return null;
-                  return (
-                    <button key={t.key} type="button"
-                      className={"pj-sub-tab" + (bookTab === t.key ? " on" : "") + (locked ? " locked" : "")}
-                      title={locked ? "写完第一章解锁:投稿/漫剧/投流都从定稿章节开始" : undefined}
-                      onClick={() => { if (!locked) setBookTab(t.key); }}>
-                      {locked ? "🔒 投稿 · 漫剧 · 投流" : t.label}
-                    </button>
-                  );
-                })}
+                {BOOK_TAB_GROUPS.map((g) => (
+                  <div key={g.title} className="pj-sub-group">
+                    <div className="pj-sub-group-title">{g.title}</div>
+                    {g.tabs.map((t) => {
+                      // 分期 reveal:0 章时制片向三页签折叠为一个锁定 chip
+                      const isProduction = (PRODUCTION_TABS as { key: BookTab }[]).some((pt) => pt.key === t.key);
+                      const locked = isProduction && writtenCount === 0;
+                      if (locked && t.key !== "publish") return null;
+                      return (
+                        <button key={t.key} type="button"
+                          className={"pj-sub-tab" + (bookTab === t.key ? " on" : "") + (locked ? " locked" : "")}
+                          title={locked ? "写完第一章解锁:投稿/漫剧/投流都从定稿章节开始" : undefined}
+                          onClick={() => { if (!locked) setBookTab(t.key); }}>
+                          {locked ? "🔒 投稿 · 漫剧 · 投流" : t.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))}
               </div>
             )}
             <button type="button"
@@ -495,54 +517,87 @@ export default function ProjectPage() {
             </button>
           </aside>
 
-          {/* 右列:项目头 + 统计条 + 当前区内容 */}
+          {/* 右列:项目头 + (写作区精简收起统计条,还首屏给正文) + 当前区内容 */}
           <div className="flow-main">
-            <h1 className="project-head"><span className="project-title-text">{project.title}</span>
+            <div className={"project-head" + (zone === "write" ? " is-compact" : "")}>
+              <h1 className="project-title-text">{project.title}</h1>
               <span className="badge">{PROJECT_STATUS_CN[project.status] ?? project.status}</span>
               {project.genre && <span className="badge">{project.genre}</span>}
+              {zone === "write" && (
+                <span className="muted project-head-stat">
+                  {doneCount}/{project.target_chapters} 章 · {wordsTotal} 字
+                  {staleCount > 0 && <b className="stat-alert"> · {staleCount} 章失配</b>}
+                </span>
+              )}
+              <span className="grow" />
               {chapters.length > 0 && (
                 <>
                   <button className="primary read-book-btn" onClick={() => setReadingBook(true)}>
                     阅读全书
                   </button>
-                  <button className="read-book-btn" onClick={() => nav(`/scripts?project=${pid}`)} title="把定稿章改编成剧本">
-                    改编成剧本
-                  </button>
+                  {zone !== "write" && (
+                    <button className="read-book-btn" onClick={() => nav(`/scripts?project=${pid}`)} title="把定稿章改编成剧本">
+                      改编成剧本
+                    </button>
+                  )}
                   <button className="read-book-btn" onClick={() => setShareOpen(true)}>
                     分享
                   </button>
                 </>
               )}
+              {zone === "write" && (
+                <button
+                  type="button"
+                  className="btn-sm"
+                  onClick={() => setWriteMetaOpen((v) => !v)}
+                  title="展开或收起全书主题、导出与四层状态条"
+                >
+                  {writeMetaOpen ? "收起书况" : "全书状态 ▾"}
+                </button>
+              )}
+            </div>
             {shareOpen && (
               <ShareDialog pid={Number(pid)} onClose={() => setShareOpen(false)} />
             )}
-            </h1>
-            <div className="stat-strip">
-              <div className="stat">主题<b className="stat-topic">{project.topic || "(未定,先去开书区)"}</b></div>
-              <div className="stat">大纲<b>{outlines.length}/{project.target_chapters} 章</b></div>
-              <div className="stat">正文<b>{doneCount} 章 · {wordsTotal} 字</b></div>
-              {staleCount > 0 && <div className="stat">失配<b className="stat-alert">{staleCount} 章</b></div>}
-              {doneCount > 0 && (
-                <div className="stat">导出
-                  <b className="stat-links">
-                    <a href={`${apiBase()}/api/projects/${pid}/export/txt`}
-                      onClick={(e) => { e.preventDefault(); exportBook("export/txt", "txt"); }}>txt</a>
-                    {" · "}
-                    <a href={`${apiBase()}/api/projects/${pid}/export/epub`}
-                      onClick={(e) => { e.preventDefault(); exportBook("export/epub", "epub"); }}>epub</a>
-                  </b>
-                </div>
-              )}
-            </div>
 
-            {project && (
-              <BookStatus
-                project={project} arch={arch ?? null} outlines={outlines}
-                doneCount={doneCount} totalWords={wordsTotal} staleCount={staleCount}
-                active={zone === "setup" ? setupStep : (zone === "write" ? "write" : null)}
-                onGo={(key) => { if (key === "write") gotoZone("write"); else setSetupStep(key as SetupStep); }}
-                onOpenRework={() => setReworkOpen(true)}
-              />
+            {/* 写作区默认隐藏大块统计条与四层状态条,仅展开「全书状态」或存在失配告警时显示 */}
+            {(zone !== "write" || writeMetaOpen) && (
+              <>
+                <div className="stat-strip">
+                  <div className="stat">主题<b className="stat-topic">{project.topic || "(未定,先去开书区)"}</b></div>
+                  <div className="stat">大纲<b>{outlines.length}/{project.target_chapters} 章</b></div>
+                  <div className="stat">正文<b>{doneCount} 章 · {wordsTotal} 字</b></div>
+                  {staleCount > 0 && <div className="stat">失配<b className="stat-alert">{staleCount} 章</b></div>}
+                  {doneCount > 0 && (
+                    <div className="stat">导出
+                      <b className="stat-links">
+                        <a href={`${apiBase()}/api/projects/${pid}/export/txt`}
+                          onClick={(e) => { e.preventDefault(); exportBook("export/txt", "txt"); }}>txt</a>
+                        {" · "}
+                        <a href={`${apiBase()}/api/projects/${pid}/export/epub`}
+                          onClick={(e) => { e.preventDefault(); exportBook("export/epub", "epub"); }}>epub</a>
+                      </b>
+                    </div>
+                  )}
+                </div>
+
+                {project && (
+                  <BookStatus
+                    project={project} arch={arch ?? null} outlines={outlines}
+                    doneCount={doneCount} totalWords={wordsTotal} staleCount={staleCount}
+                    active={zone === "setup" ? setupStep : (zone === "write" ? "write" : null)}
+                    onGo={(key) => { if (key === "write") gotoZone("write"); else setSetupStep(key as SetupStep); }}
+                    onOpenRework={() => setReworkOpen(true)}
+                  />
+                )}
+              </>
+            )}
+
+            {zone === "write" && !writeMetaOpen && (staleCount > 0 || !!(arch && arch.concept_stale) || !!project?.outline_stale) && (
+              <div className="book-status-mini-warn">
+                <span>⚠ 本书存在旧版失配（{staleCount > 0 ? `${staleCount} 章正文失配` : "上游设定已变"}）</span>
+                <button type="button" className="btn-sm" onClick={() => setWriteMetaOpen(true)}>展开处理</button>
+              </div>
             )}
 
             {suggestion && zone !== suggestion.zone && (
@@ -553,7 +608,7 @@ export default function ProjectPage() {
                 </button>
               </div>
             )}
-            {guide && (
+            {guide && zone !== "write" && (
               <StepGuide guide={guide} next={setupNext?.label}
                 onNext={setupNext ? () => {
                   if (setupNext.to === "write") gotoZone("write");

@@ -51,17 +51,28 @@ export function buildEntityIndex(characters: CharacterCard[]): EntityTerm[] {
   return terms;
 }
 
+// 按索引对象引用缓存首字符分桶,避免 80 段正文每段都重建一次 Map(O(段×词) → O(词))
+const _bucketCache = new WeakMap<EntityTerm[], Map<string, EntityTerm[]>>();
+
+function bucketsOf(index: EntityTerm[]): Map<string, EntityTerm[]> {
+  let buckets = _bucketCache.get(index);
+  if (!buckets) {
+    buckets = new Map<string, EntityTerm[]>();
+    for (const t of index) {
+      const arr = buckets.get(t.term[0]);
+      if (arr) arr.push(t); else buckets.set(t.term[0], [t]);
+    }
+    _bucketCache.set(index, buckets);
+  }
+  return buckets;
+}
+
 /** 把段落文本切成「纯文本 / 实体命中」交替的片段序列(非重叠、从左到右、长词优先)。
  *  索引为空或无命中时返回单个纯文本片段(渲染层据此省去包裹,零开销)。
- *  首字符分桶只在候选桶内做 startsWith,避免每个字符都遍历全部词条。 */
+ *  首字符分桶按索引引用 WeakMap 复用,只在候选桶内做 startsWith。 */
 export function segmentParagraph(text: string, index: EntityTerm[]): Segment[] {
   if (!index.length || !text) return [{ text }];
-  // 按词条首字符分桶(索引已按长度降序 → 每个桶内也保持降序)
-  const buckets = new Map<string, EntityTerm[]>();
-  for (const t of index) {
-    const arr = buckets.get(t.term[0]);
-    if (arr) arr.push(t); else buckets.set(t.term[0], [t]);
-  }
+  const buckets = bucketsOf(index);
 
   const segs: Segment[] = [];
   let buf = "";

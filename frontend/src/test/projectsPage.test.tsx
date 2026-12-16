@@ -82,7 +82,8 @@ describe("ProjectsPage", () => {
     vi.mocked(api.renameProject).mockResolvedValue(proj({ title: "封天记" }));
     renderPage();
 
-    fireEvent.click(await screen.findByRole("button", { name: "重命名" }));
+    fireEvent.click(await screen.findByRole("button", { name: /更多操作/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "重命名" }));
     const input = screen.getByRole("textbox");
     fireEvent.change(input, { target: { value: "封天记" } });
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
@@ -95,7 +96,8 @@ describe("ProjectsPage", () => {
     vi.mocked(api.listProjects).mockResolvedValue([proj()]);
     renderPage();
 
-    fireEvent.click(await screen.findByRole("button", { name: "重命名" }));
+    fireEvent.click(await screen.findByRole("button", { name: /更多操作/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "重命名" }));
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "   " } });
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
 
@@ -113,7 +115,8 @@ describe("ProjectsPage", () => {
     vi.mocked(api.deleteProject).mockResolvedValue({ ok: true, deleted_chapters: 2 });
     renderPage();
 
-    fireEvent.click(await screen.findByRole("button", { name: "删除" }));
+    fireEvent.click(await screen.findByRole("button", { name: /更多操作/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "删除" }));
 
     await waitFor(() => expect(api.deleteProject).toHaveBeenCalledWith(1));
     // 确认弹层拿真实章节数做文案
@@ -127,7 +130,8 @@ describe("ProjectsPage", () => {
     vi.mocked(confirmDialog).mockResolvedValue(false);
     renderPage();
 
-    fireEvent.click(await screen.findByRole("button", { name: "删除" }));
+    fireEvent.click(await screen.findByRole("button", { name: /更多操作/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "删除" }));
 
     await waitFor(() => expect(confirmDialog).toHaveBeenCalled());
     expect(api.deleteProject).not.toHaveBeenCalled();
@@ -138,12 +142,12 @@ describe("ProjectsPage", () => {
     vi.mocked(api.listProjects).mockResolvedValue([proj({ finished: true })]);
     renderPage();
 
-    expect(await screen.findByRole("button", { name: "重命名" })).toBeDisabled();
-    const locked = screen.getByRole("button", { name: "已锁定" });
+    expect(await screen.findByText("完本")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /更多操作/ }));
+    expect(screen.getByRole("menuitem", { name: "重命名" })).toBeDisabled();
+    const locked = screen.getByRole("menuitem", { name: "已锁定" });
     expect(locked).toBeDisabled();
-    // 完本徽标与「取消完本」入口都在
-    expect(screen.getByText("完本")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "取消完本" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "取消完本" })).toBeTruthy();
   });
 
   it("标完本:确认后 patch finished=true 并提示锁定", async () => {
@@ -152,11 +156,13 @@ describe("ProjectsPage", () => {
     vi.mocked(api.patchProject).mockResolvedValue(proj({ finished: true }));
     renderPage();
 
-    fireEvent.click(await screen.findByRole("button", { name: "标完本" }));
+    fireEvent.click(await screen.findByRole("button", { name: /更多操作/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "标完本" }));
 
     await waitFor(() => expect(api.patchProject).toHaveBeenCalledWith(1, { finished: true }));
     expect(vi.mocked(toast.ok)).toHaveBeenCalled();
-    expect(await screen.findByRole("button", { name: "已锁定" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /更多操作/ }));
+    expect(screen.getByRole("menuitem", { name: "已锁定" })).toBeTruthy();
   });
 
   it("取消完本:不上确认弹层,直接 patch finished=false", async () => {
@@ -164,9 +170,22 @@ describe("ProjectsPage", () => {
     vi.mocked(api.patchProject).mockResolvedValue(proj({ finished: false }));
     renderPage();
 
-    fireEvent.click(await screen.findByRole("button", { name: "取消完本" }));
+    fireEvent.click(await screen.findByRole("button", { name: /更多操作/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "取消完本" }));
 
     await waitFor(() => expect(api.patchProject).toHaveBeenCalledWith(1, { finished: false }));
     expect(confirmDialog).not.toHaveBeenCalled();
+  });
+
+  it("状态筛选:点击完本胶囊只显示完本作品", async () => {
+    vi.mocked(api.listProjects).mockResolvedValue([
+      proj({ id: 1, title: "破封纪", finished: false }),
+      proj({ id: 2, title: "长夜灯", finished: true }),
+    ]);
+    renderPage();
+    expect(await screen.findByText(/破封纪/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /完本 1/ }));
+    expect(screen.queryByText(/破封纪/)).toBeNull();
+    expect(screen.getByText(/长夜灯/)).toBeTruthy();
   });
 });

@@ -1,17 +1,38 @@
-/* ---------- 项目列表页:卡片栅格 ---------- */
+/* ---------- 作家书房驾驶舱 + 书脊书卡 ---------- */
+.desk-strip {
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 10px;
+  margin-bottom: 16px; padding: 10px 14px;
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--r-lg); box-shadow: var(--shadow-sm);
+}
+.desk-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.desk-pill {
+  height: 30px; padding: 0 12px; border-radius: var(--r-full);
+  border: 1px solid var(--line); background: var(--surface-2);
+  color: var(--text-2); font-size: var(--fs-xs); font-weight: 500;
+}
+.desk-pill.on {
+  border-color: var(--brand); background: var(--brand-weak);
+  color: var(--brand); font-weight: 600;
+}
+.desk-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: var(--fs-xs); }
+.desk-todo-quick { border-color: var(--warn-line); background: var(--warn-weak); color: var(--warn); }
+
 .proj-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+  gap: 16px;
 }
 .proj-card {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 14px;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
-  padding: 18px var(--sp-5);
+  padding: 16px 18px;
   box-shadow: var(--shadow-sm);
   color: inherit;
   transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
@@ -21,10 +42,31 @@
   box-shadow: var(--shadow-md);
   transform: translateY(-1px);
 }
+/* 微型书脊:墨青→旧金书房质感,一眼区分连载/完本/草稿 */
+.proj-spine {
+  position: relative;
+  width: 44px; flex-shrink: 0; border-radius: var(--r-md);
+  background: linear-gradient(160deg, var(--brand) 0%, var(--gold) 140%);
+  color: var(--on-brand);
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: inset -3px 0 0 rgba(0, 0, 0, 0.12);
+}
+.proj-spine.is-done { background: linear-gradient(160deg, var(--gold) 0%, var(--brand) 145%); }
+.proj-spine.is-draft {
+  background: var(--surface-2); color: var(--text-3);
+  border: 1px dashed var(--line-strong); box-shadow: none;
+}
+.proj-spine-char { font-family: var(--font-serif); font-size: 20px; font-weight: 700; }
+.proj-spine-mark {
+  position: absolute; bottom: 5px; right: 5px;
+  font-size: 10px; line-height: 1; padding: 2px 3px;
+  border-radius: 3px; background: var(--on-brand-weak);
+}
+.proj-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .proj-main { display: block; color: inherit; }
 .proj-main:hover { text-decoration: none; }
 .proj-main:hover .proj-title { color: var(--brand); }
-.proj-title { font-size: var(--fs-lg); font-weight: 600; margin: 0; }
+.proj-title { font-family: var(--font-serif); font-size: var(--fs-lg); font-weight: 700; margin: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .proj-meta {
   color: var(--text-2);
   font-size: var(--fs-sm);
@@ -32,19 +74,55 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  margin-top: 4px;
 }
-/* 卡片底部操作行:进入链接居左且不竖排断字,操作小按钮居右,窄屏可换行 */
-.proj-actions { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin-top: auto; }
-.proj-actions .proj-go { flex: 1 0 auto; white-space: nowrap; }
+/* 卡片底部操作行:左侧主入口 + 右侧「⋯ 更多」收纳菜单,彻底避免 6 按钮挤行 */
+.proj-actions {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--sp-2); margin-top: auto; padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.proj-actions .proj-go { white-space: nowrap; font-weight: 600; color: var(--brand); }
 .proj-actions button { margin-left: 0; }
 .proj-rename input { font-size: var(--fs-md); }
-.proj-go { align-self: center; color: var(--text-3); font-size: var(--fs-sm); white-space: nowrap; transition: color 0.15s; }
-.proj-card:hover .proj-go { color: var(--brand); }
+.proj-go { align-self: center; color: var(--brand); font-size: var(--fs-sm); white-space: nowrap; transition: opacity 0.15s; }
+.proj-card:hover .proj-go { opacity: 0.85; text-decoration: none; }
 .proj-main-wrap { display: flex; flex-direction: column; gap: 6px; }
 button.proj-todo {
   width: 100%; height: auto; min-height: 0; justify-content: flex-start;
   text-align: left; white-space: normal; font-weight: 400;
 }
+.proj-more-wrap { position: relative; }
+.proj-more-btn { color: var(--text-2); }
+.proj-more-menu {
+  position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 30;
+  min-width: 132px; padding: 6px;
+  background: var(--surface); border: 1px solid var(--line-strong);
+  border-radius: var(--r-md); box-shadow: var(--shadow-md);
+  display: flex; flex-direction: column; gap: 2px;
+}
+.proj-more-menu button {
+  width: 100%; height: 32px; justify-content: flex-start;
+  border: none; background: transparent; padding: 0 10px;
+  font-size: var(--fs-sm); color: var(--text); text-align: left;
+}
+.proj-more-menu button:hover:not(:disabled) { background: var(--surface-2); }
+.proj-more-menu button.danger { color: var(--err); }
+.dlg-scroll { width: min(640px, calc(100vw - 32px)); max-height: 85vh; overflow-y: auto; }
+
+/* 书架骨架屏(shimmer) */
+.proj-card-skel { pointer-events: none; }
+.skel-box, .skel-line {
+  background: linear-gradient(90deg, var(--surface-2) 25%, var(--line) 50%, var(--surface-2) 75%);
+  background-size: 200% 100%;
+  animation: skel-shimmer 1.4s infinite linear;
+  border-radius: var(--r-sm);
+}
+.skel-line { height: 14px; margin: 4px 0; }
+.skel-w40 { width: 40%; }
+.skel-w60 { width: 60%; }
+.skel-w90 { width: 90%; }
+@keyframes skel-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 
 /* ---------- 项目工作台:统计条 + 分步导航 ---------- */
 .stat-strip { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; }

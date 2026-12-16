@@ -50,4 +50,19 @@
 .pj-sub-tab:hover { background: var(--surface-2); color: var(--text); }
 .pj-sub-tab.on { background: var(--brand-weak); color: var(--brand); font-weight: 600; }
 .pj-sub-tab.on:hover { background: var(--brand-weak); color: var(--brand); }
+.pj-sub-group { display: flex; flex-direction: column; gap: 1px; margin-bottom: 8px; }
+.pj-sub-group:last-child { margin-bottom: 0; }
+.pj-sub-group-title {
+  font-size: 11px; font-weight: 600; letter-spacing: 0.04em;
+  color: var(--text-3); padding: 4px 8px 2px;
+}
+.project-head.is-compact { margin-bottom: 10px; align-items: center; }
+.project-head.is-compact h1.project-title-text { margin: 0; font-family: var(--font-serif); font-size: var(--fs-xl); }
+.project-head-stat { font-size: var(--fs-xs); white-space: nowrap; }
+.book-status-mini-warn {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 6px 12px; margin-bottom: 10px;
+  background: var(--warn-weak); border: 1px solid var(--warn-line);
+  border-radius: var(--r-md); font-size: var(--fs-xs); color: var(--warn);
+}
 

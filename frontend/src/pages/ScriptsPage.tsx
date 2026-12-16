@@ -9,6 +9,7 @@ import { toast } from "../ui/Toaster";
 import { errMsg } from "../pollJob";
 import EmptyState from "../ui/EmptyState";
 import { confirmDialog } from "../ui/ConfirmDialog";
+import { CopyBtn } from "../ui/copy";
 
 export default function ScriptsPage() {
   const { id } = useParams();
@@ -312,6 +313,31 @@ function ScriptWorkbench({ sid }: { sid: number }) {
         {(eps?.length ?? 0) > 0 && ` · 已出稿 ${drafted}/${eps!.length} 集`}
         {script.source_project_id && " · 改编自小说"}
         {" · "}
+        {drafted > 0 && (
+          <>
+            <button
+              type="button"
+              className="btn-sm"
+              onClick={() => {
+                const body = (eps ?? [])
+                  .filter((e) => e.content)
+                  .map((e) => `=== 第 ${e.episode_number} 集：${e.title} ===\n\n${e.content}`)
+                  .join("\n\n\n");
+                const blob = new Blob([`${script.title}\n${script.logline || ""}\n\n${body}\n`], {
+                  type: "text/plain;charset=utf-8",
+                });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `${script.title || "剧本"}.txt`;
+                a.click();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+                toast.ok("剧本已导出 .txt");
+              }}
+            >导出全剧 .txt</button>
+            {" "}
+          </>
+        )}
         <button className="btn-sm danger" onClick={removeScript}>删除剧本</button>
       </p>
 
@@ -436,6 +462,7 @@ function EpisodeCard({ ep, sid, genning, busy, open, onToggle, extra, setExtra, 
               <>
                 <ScriptText content={ep.content} />
                 <div className="actions">
+                  <CopyBtn text={ep.content} label="复制本集" />
                   <button className="btn-sm" onClick={() => setEditing(true)}>改稿</button>
                   <button className="btn ghost" disabled={busy}
                     onClick={async () => {
