@@ -40,11 +40,30 @@ onUnmounted(() => {
 })
 
 const navLinks = [
+  { text: '3 步上手', href: '#quickstart' },
   { text: '理念', href: '#ideas' },
   { text: '去 AI 味', href: '#flavor' },
   { text: '核心引擎', href: '#engines' },
   { text: '功能导览', href: withBase('/features') },
   { text: '设计文档', href: withBase('/00-overview') },
+]
+
+const quickSteps = [
+  {
+    step: '01',
+    title: '填一个 AI 模型 Key',
+    desc: 'DeepSeek / Claude / Gemini / OpenAI 兼容中转站任选一家，全站自动开启 Prompt Caching 省 50%–75% 输入费用。',
+  },
+  {
+    step: '02',
+    title: '一句话开书并先读样章',
+    desc: '输入脑洞或导入旧书（TXT/DOCX），理解卡确认后分钟级先出前三章，读着对味再铺全书架构与圣经。',
+  },
+  {
+    step: '03',
+    title: '连载写稿或一键转漫剧',
+    desc: '混合检索 + 3 层记忆 + POV 防剧透守住长篇不崩；定稿章一键切集、批量预检补齐、合成成片或导出剪映实体草稿。',
+  },
 ]
 
 const capabilities = [
@@ -55,13 +74,13 @@ const capabilities = [
   },
   {
     seal: '贰',
-    title: '场景级生成',
-    desc: '一章不再是一次生成:切成带目标与张力档的场景,每个场景只带它需要的事实、只收一个明确的情绪指令、只被验收一次。该精彩处放开写、该压抑处压住,由架构保证。',
+    title: '混合检索与场景级生成',
+    desc: '整章与场景双模式均接入「FTS5 + 2 字中文人名/道具兜底 + 关系图 1-hop 邻域 + 伏笔埋设原章回读」，写到 100+ 章也不失忆；场景卡自带目标、张力档与资源红线，不合格只重写该场。',
   },
   {
     seal: '叁',
-    title: '时序故事圣经',
-    desc: '每条事实绑定生效章节区间,可查「第 N 章时他是什么状态」;章后自动抽取实体与事实写回圣经,几十万字不自相矛盾。',
+    title: '3 层记忆与 POV 防剧透',
+    desc: '每条事实绑定生效章节区间，16 章后自动切换「远期全书总览 + 近 10 章逐章脉络」防 800 字压缩失忆；POV 视角防剧透红线隔离未披露底牌，彻底杜绝角色未卜先知。',
   },
   {
     seal: '肆',
@@ -80,18 +99,18 @@ const capabilities = [
   },
   {
     seal: '柒',
-    title: '去 AI 味门禁',
-    desc: '九类套话规则 + 句长节奏统计 + 叙事架构指纹(模板转折/点题说教/结局三脚架),身体反应复读按频次抓换词复用;定稿前量化把关,超标定向重写、复测收敛,校准纪律防矫枉过正。',
+    title: '段落级去 AI 味与风格蒸馏',
+    desc: '九类套话规则 + 统计指纹 + 身体反应复读频次抓拍；支持 ≤30% 段落级定点手术与零 LLM 机械保真守卫（绝不改丢人名与数字）；贴一段样文即可 6 维蒸馏出可复用仿写风格卡。',
   },
   {
     seal: '捌',
-    title: '进化系统',
-    desc: '写完一本复盘一本:从你确认过的定稿与删改痕迹提炼带出处的文风与教训,开下一本自动回注;三档自治旋钮,主动权全在你,默认关闭。',
+    title: '进化记忆与 Prompt Caching',
+    desc: '从你的定稿与手改痕迹提炼带出处的文风与教训，不仅开书回注，连载写稿全程实时生效；全站自动拆分稳定 system 前缀并挂载缓存，长篇连载输入成本直降 50%–75%。',
   },
   {
     seal: '玖',
-    title: '漫剧与短片工坊',
-    desc: '开书即爽文体裁的漫剧源书线,或定稿章节一键改编竖屏漫剧:场次制剧本、爽点地图、剪映草稿导出;宣传片、情绪短片、动画短剧、系列短片各有工坊——拿去即梦/可灵/剪映直接出片。',
+    title: '漫剧出片与剪映实体草稿',
+    desc: '支持火山即梦 / 本地 ComfyUI / OpenAI 聚合多供应商与 Seedance 2.0 / Wan 2.5 方言；提供整集批量预检确认单与一键补齐队列、Ken Burns 缓推 + -16 LUFS 响度统一 + BGM 人声闪避合成，以及打包实体素材的剪映草稿 ZIP。',
   },
   {
     seal: '拾',
@@ -174,7 +193,7 @@ const ideas = [
             <a v-if="demoReady" class="btn line lg" :href="DEMO.url" target="_blank" rel="noopener">在线试读样章 →</a>
             <a class="btn quiet lg" :href="REPO_URL" target="_blank" rel="noopener">GitHub</a>
           </div>
-          <p class="hero-meta">Apache-2.0 开源 · 2000+ 项自动化测试 · 桌面版单机免登录 / Docker 多用户自部署</p>
+          <p class="hero-meta">Apache-2.0 开源 · v0.66 · 2200+ 项自动化测试 · 桌面版单机免登录 / Docker 多用户自部署</p>
         </div>
         <div class="hero-visual" data-reveal>
           <figure class="shot-frame">
@@ -192,6 +211,21 @@ const ideas = [
             <p class="fc-tag">故事圣经</p>
             <p class="fc-body">凯恩 · 义体排异症 <b>绑定第 2–13 章生效</b></p>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3 步上手 -->
+    <section id="quickstart" class="band" style="padding-bottom: 0;">
+      <div class="lw-shell">
+        <p class="kicker accent" data-reveal>极简起步</p>
+        <h2 class="band-title" data-reveal>不用研究复杂设置，三步即可开工。</h2>
+        <div class="ideas-grid">
+          <article v-for="(s, i) in quickSteps" :key="s.step" class="idea" data-reveal :style="{ transitionDelay: `${i * 70}ms` }">
+            <span class="idea-no">{{ s.step }}</span>
+            <h3>{{ s.title }}</h3>
+            <p>{{ s.desc }}</p>
+          </article>
         </div>
       </div>
     </section>
@@ -235,7 +269,7 @@ const ideas = [
     <section id="engines" class="band">
       <div class="lw-shell">
         <p class="kicker accent" data-reveal>核心能力</p>
-        <h2 class="band-title" data-reveal>让长篇全程可控的十二个引擎。</h2>
+        <h2 class="band-title" data-reveal>让长篇与漫剧全程可控的十三大引擎。</h2>
         <div class="engines-grid">
           <article v-for="(it, i) in capabilities" :key="it.seal" class="engine" data-reveal :style="{ transitionDelay: `${(i % 3) * 70}ms` }">
             <span class="engine-seal" aria-hidden="true">{{ it.seal }}</span>

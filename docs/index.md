@@ -2,7 +2,7 @@
 layout: landing
 title: 藏山 · AI 长篇小说创作系统
 titleTemplate: false
-description: 可控、改得动、不崩的 AI 长篇小说创作系统——时序故事圣经、伏笔调度、大纲级联、去 AI 味门禁,生成交给模型,秩序交给你。
+description: 本地优先的 AI 长篇小说与漫剧创作系统——混合检索、3 层记忆、POV 防剧透、段落级去 AI 味、六维风格蒸馏、Prompt Caching 降本与多供应商漫剧一键出片。
 ---
 
 <!-- 首页为自定义落地页(theme/Landing.vue):书斋·墨与朱批风格。
