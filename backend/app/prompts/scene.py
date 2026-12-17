@@ -96,11 +96,11 @@ SCENE_DRAFT_PROMPT = """\
 {skill_block}
 【本场需要核对的事实(只写与本场相关的,不要展开无关设定)】
 {hard_constraints}
-{resource_ledger}
+{resource_ledger}{known_roster}{foreshadow_reminders}{personas}
 
 【前情与衔接】
 {rolling_summary}
-{recent_tail}{handoff_contract}
+{recent_tail}{handoff_contract}{tail_excerpts}
 {previous_scene_tail}
 
 【文风与禁令】
@@ -174,6 +174,11 @@ _SCENE_REWRITE_PROMPT = """\
 **情绪指令**:{emotion_target}
 {tension_directive}
 {premise_block}
+【本场需要核对的事实与禁令(重写不得违反)】
+{hard_constraints}
+{style_directives}
+{deai_rules}
+{skill_block}
 【编辑意见(必须逐条解决)】
 {revision_directive}
 

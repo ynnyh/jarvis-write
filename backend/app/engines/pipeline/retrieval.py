@@ -384,6 +384,229 @@ def _entity_slot(db: Session, project_id: int, entity_ids: set[int], limit: int 
     ]
 
 
+def _extract_short_cjk_terms(text: str, *, limit: int = 12) -> list[str]:
+    """提取 2 字中文关键词(人名/道具/地名兜底)。
+
+    FTS5 trigram 对 <3 字符静默返回 0 行;中文小说 70%+ 核心人名(沈砚/林青)与
+    道具(玉玺/断剑/账本)恰恰是 2 字。这里单独抽出 2 字词交给 LIKE / 实体倒排路。
+    """
+    raw = re.findall(r"[\u4e00-\u9fff]{2}", text or "")
+    out: list[str] = []
+    seen: set[str] = set()
+    for tok in raw:
+        if tok in seen or all(ch in _STOPWORDS for ch in tok):
+            continue
+        seen.add(tok)
+        out.append(tok)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _like_short_facts(
+    db: Session,
+    project_id: int,
+    short_terms: list[str],
+    chapter_number: int,
+    *,
+    limit: int = 12,
+) -> list[dict]:
+    """2 字中文词 LIKE 兜底路:补齐 FTS5 trigram 对 2 字人名/道具/地名的盲区。"""
+    if not short_terms:
+        return []
+    from sqlalchemy import or_
+
+    conds = [Fact.content.contains(t) for t in short_terms[:8]]
+    try:
+        rows = (
+            db.query(Fact)
+            .filter(Fact.project_id == project_id, or_(*conds))
+            .limit(limit * 2)
+            .all()
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("2 字词 LIKE 检索失败:%s", exc)
+        return []
+
+    out: list[dict] = []
+    for f in rows:
+        if f.valid_from is not None and f.valid_from > chapter_number:
+            continue
+        if f.valid_until is not None and f.valid_until < chapter_number:
+            continue
+        hits = sum(1 for t in short_terms if t in (f.content or ""))
+        out.append(
+            {
+                "id": f.id,
+                "content": f.content,
+                "entity_id": f.entity_id,
+                "importance": f.importance or "major",
+                "fact_type": f.fact_type or "",
+                "valid_from": f.valid_from,
+                "_src": "literal",
+                "_score": -float(hits),  # 与 bm25 负值越小越优同向
+            }
+        )
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _graph_1hop_entity_ids(db: Session, project_id: int, seed_ids: set[int]) -> set[int]:
+    """关系图 1-hop 邻域扩展:出场角色的直接关联角色/势力也纳入加权名册。"""
+    if not seed_ids:
+        return set()
+    from sqlalchemy import or_
+    from app.db.models import Relationship
+
+    try:
+        rels = (
+            db.query(Relationship)
+            .filter(
+                Relationship.project_id == project_id,
+                or_(
+                    Relationship.from_entity_id.in_(seed_ids),
+                    Relationship.to_entity_id.in_(seed_ids),
+                ),
+            )
+            .limit(40)
+            .all()
+        )
+    except Exception:  # noqa: BLE001
+        return set()
+
+    neighbors: set[int] = set()
+    for r in rels:
+        if r.from_entity_id and r.from_entity_id not in seed_ids:
+            neighbors.add(r.from_entity_id)
+        if r.to_entity_id and r.to_entity_id not in seed_ids:
+            neighbors.add(r.to_entity_id)
+    return neighbors
+
+
+def _foreshadow_origin_excerpts(
+    db: Session, project_id: int, chapter_number: int, *, limit: int = 2
+) -> list[str]:
+    """伏笔原章回读:本章到期/逾期必须回收的伏笔,回读其埋设原章(chapter_planted)段落。
+
+    借鉴 chinese-longnovel-skill:避免回收伏笔时只看一句话摘要导致细节变义或吃书。
+    """
+    from app.db.models import Chapter
+    from app.engines.consistency.foreshadow_agenda import build_agenda
+
+    try:
+        agenda = build_agenda(db, project_id, chapter_number)
+    except Exception:  # noqa: BLE001
+        return []
+    if not agenda.must_payoff:
+        return []
+
+    out: list[str] = []
+    seen_ch: set[int] = set()
+    for f in agenda.must_payoff:
+        planted = int(f.chapter_planted or 0)
+        if planted <= 0 or planted >= chapter_number or planted in seen_ch:
+            continue
+        ch = (
+            db.query(Chapter)
+            .filter(Chapter.project_id == project_id, Chapter.chapter_number == planted)
+            .first()
+        )
+        if ch is None:
+            continue
+        body = (ch.final_content or ch.draft_content or "").strip()
+        if not body:
+            continue
+        desc = str(getattr(f, "description", "") or "")
+        tokens = re.findall(r"[\u4e00-\u9fff]{2,}|[A-Za-z]{3,}", desc)
+        win = _best_window(body, tokens[:8], window=320) or body[:320]
+        out.append(f"[第{planted}章埋设伏笔原段·{desc[:40]}]\n{win}")
+        seen_ch.add(planted)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def retrieve_for_chapter(
+    db: Session,
+    project_id: int,
+    outline: object,
+    chapter_number: int,
+    *,
+    limit_excerpts: int = 3,
+) -> SceneContext:
+    """整章默认模式专用检索入口:补齐此前整章模式「零检索」的结构性短板。
+
+    三路召回:
+      1) FTS5(≥3字) + LIKE(2字中文词)检索前章相关原文片段;
+      2) 伏笔原章回读(本章 must_payoff 伏笔的埋设原章段落);
+      3) 关系图 1-hop 邻域扩展。
+    """
+    parts = [
+        str(getattr(outline, "title", "") or ""),
+        str(getattr(outline, "summary", "") or ""),
+        str(getattr(outline, "foreshadowing", "") or ""),
+        " ".join(str(x) for x in (getattr(outline, "key_items", None) or [])),
+        " ".join(str(x) for x in (getattr(outline, "characters_involved", None) or [])),
+    ]
+    raw_text = " ".join(p for p in parts if p)
+    long_tokens = re.findall(r"[\u4e00-\u9fff]{3,}|[A-Za-z]{3,}", raw_text)
+    query = " ".join(dict.fromkeys(t for t in long_tokens if t not in _STOPWORDS))
+    short_terms = _extract_short_cjk_terms(raw_text)
+
+    has_fts = _fts_available(db)
+    literal: list[dict] = []
+    boosted: set[int] = set()
+    tail_excerpts: list[str] = []
+    if has_fts and query:
+        literal = _literal_facts(db, project_id, query, chapter_number)
+        boosted = _literal_entity_ids(db, project_id, query)
+        tail_excerpts = _literal_chapter_tails(
+            db, project_id, query, chapter_number, limit=limit_excerpts
+        )
+    if short_terms:
+        short_hits = _like_short_facts(db, project_id, short_terms, chapter_number)
+        seen_ids = {f["id"] for f in literal}
+        literal.extend(f for f in short_hits if f["id"] not in seen_ids)
+
+    # 伏笔原章回读优先放最前
+    fs_excerpts = _foreshadow_origin_excerpts(db, project_id, chapter_number, limit=2)
+    merged_excerpts = (fs_excerpts + tail_excerpts)[:limit_excerpts]
+
+    # 1-hop 关系扩展
+    entity_names = [str(c) for c in (getattr(outline, "characters_involved", None) or [])]
+    seed_ids = set(boosted)
+    try:
+        from app.engines.consistency import BibleService
+
+        bible = BibleService(db, project_id)
+        for name in entity_names:
+            ent = bible.find_entity(name)
+            if ent is not None:
+                seed_ids.add(ent.id)
+    except Exception:  # noqa: BLE001
+        pass
+    hop1 = _graph_1hop_entity_ids(db, project_id, seed_ids)
+    all_ent_ids = seed_ids | hop1
+
+    ctx = SceneContext(
+        facts=literal[:MAX_FACTS_PER_SCENE],
+        entities=_entity_slot(db, project_id, all_ent_ids),
+        stats={
+            "query_terms": len(query.split()),
+            "short_terms": len(short_terms),
+            "literal_hits": len(literal),
+            "graph_1hop": len(hop1),
+            "foreshadow_origins": len(fs_excerpts),
+            "tail_excerpts": len(merged_excerpts),
+            "fts": has_fts,
+        },
+    )
+    if merged_excerpts:
+        ctx.stats["tail_texts"] = merged_excerpts
+    return ctx
+
+
 def retrieve_for_scene(
     db: Session,
     project_id: int,
@@ -396,6 +619,17 @@ def retrieve_for_scene(
     「结构化路 + 空字面路」,再取不到就返回空上下文——生成仍然能跑。
     """
     query = build_query(scene)
+    raw_scene_text = " ".join(
+        str(x) for x in (
+            scene.title or "",
+            scene.summary or "",
+            scene.goal or "",
+            scene.conflict or "",
+            " ".join(str(h) for h in (scene.fact_hints or [])),
+            " ".join(str(c) for c in (scene.characters or [])),
+        ) if x
+    )
+    short_terms = _extract_short_cjk_terms(raw_scene_text)
     entity_names = [str(c) for c in (scene.characters or [])]
 
     has_fts = _fts_available(db)
@@ -406,6 +640,15 @@ def retrieve_for_scene(
         literal = _literal_facts(db, project_id, query, chapter_number)
         boosted = _literal_entity_ids(db, project_id, query)
         tail_excerpts = _literal_chapter_tails(db, project_id, query, chapter_number)
+    if short_terms:
+        short_hits = _like_short_facts(db, project_id, short_terms, chapter_number)
+        seen_ids = {f["id"] for f in literal}
+        literal.extend(f for f in short_hits if f["id"] not in seen_ids)
+
+    # 伏笔原章回读并入一手材料
+    fs_excerpts = _foreshadow_origin_excerpts(db, project_id, chapter_number, limit=1)
+    if fs_excerpts:
+        tail_excerpts = (fs_excerpts + tail_excerpts)[:3]
 
     try:
         structured = _structured_facts(db, project_id, chapter_number, entity_names)
@@ -413,9 +656,7 @@ def retrieve_for_scene(
         logger.debug("结构化路检索失败:%s", exc)
         structured = []
 
-    facts = _merge_and_rank(literal, structured, boosted)
-
-    # 名册:场景人物解析出的实体 + 字面命中实体
+    # 1-hop 关系扩展加入加权实体集合
     ent_ids = set(boosted)
     try:
         from app.engines.consistency import BibleService
@@ -427,6 +668,11 @@ def retrieve_for_scene(
                 ent_ids.add(ent.id)
     except Exception:  # noqa: BLE001
         pass
+    hop1 = _graph_1hop_entity_ids(db, project_id, ent_ids)
+    boosted = boosted | hop1
+    ent_ids = ent_ids | hop1
+
+    facts = _merge_and_rank(literal, structured, boosted)
     entities = _entity_slot(db, project_id, ent_ids)
 
     ctx = SceneContext(
@@ -434,8 +680,11 @@ def retrieve_for_scene(
         entities=entities,
         stats={
             "query_terms": len(query.split()),
+            "short_terms": len(short_terms),
             "literal_hits": len(literal),
             "structured_hits": len(structured),
+            "graph_1hop": len(hop1),
+            "foreshadow_origins": len(fs_excerpts),
             "merged_facts": len(facts),
             "tail_excerpts": len(tail_excerpts),
             "fts": has_fts,

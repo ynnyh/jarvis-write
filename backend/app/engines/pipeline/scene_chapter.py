@@ -71,6 +71,9 @@ async def compose_by_scenes(
     revision_directive: str = "",
     replan: bool = False,
     premise_block: str = "",
+    known_roster: str = "",
+    foreshadow_reminders: str = "",
+    personas: str = "",
 ) -> SceneWriteResult:
     """逐场生成并拼成整章正文。
 
@@ -138,6 +141,9 @@ async def compose_by_scenes(
                 # 章级重写意见只在第一场带一次,后续场靠「上一场尾部」自然接住
                 revision_directive=revision_directive if i == 1 else "",
                 premise_block=premise_block,
+                known_roster=known_roster,
+                foreshadow_reminders=foreshadow_reminders,
+                personas=personas,
             )
         except Exception as exc:  # noqa: BLE001 — 单场失败不拖垮整章
             logger.warning("第 %d 章第 %d 场生成失败:%s", chapter_number, scene.seq, exc)
@@ -208,6 +214,9 @@ async def compose_by_scenes(
                     outline=outline,
                     revision_directive=_build_scene_directive(verdict),
                     premise_block=premise_block,
+                    known_roster=known_roster,
+                    foreshadow_reminders=foreshadow_reminders,
+                    personas=personas,
                 )
             except Exception as exc:  # noqa: BLE001
                 logger.warning("第 %d 章第 %d 场重写失败:%s", chapter_number, scene.seq, exc)

@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from app.engines.media.subtitles import srt_blocks
-from app.engines.render.ffmpeg import probe_clip
+from app.engines.render.ffmpeg import ffmpeg_bin, probe_clip
 
 logger = logging.getLogger("jarvis-write.render")
 
@@ -164,7 +164,7 @@ def _subtitle_font() -> str:
 def build_command(plan: SynthPlan, *, burn_subtitles: bool, bgm_path: Path | None,
                   out_path: Path, srt_rel: str = "sub.srt") -> list[str]:
     """拼 ffmpeg 命令。输入顺序:各片段(clip 普通 / still -loop)→ BGM(无限循环)。"""
-    cmd: list[str] = ["ffmpeg", "-y"]
+    cmd: list[str] = [ffmpeg_bin() or "ffmpeg", "-y"]
     for item in plan.items:
         if item.kind == "still":
             cmd += ["-loop", "1", "-t", f"{item.duration_s:.3f}", "-i", str(item.path)]

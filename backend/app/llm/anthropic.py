@@ -34,6 +34,11 @@ ANTHROPIC_VERSION = "2023-06-01"
 _HINT = "确认 Base URL 正确(默认 https://api.anthropic.com)且渠道支持 Anthropic 协议"
 
 
+# Anthropic ephemeral prompt caching 最小字符门限(≈1024 tokens ≈ 1800 中文字符)。
+# 太短的系统前缀开缓存没有收益,反而多一次 cache_creation 写入开销。
+_CACHE_MIN_CHARS = 1500
+
+
 class AnthropicAdapter(LLMAdapter):
     """走 Anthropic /v1/messages 协议的适配器(Claude 原生)。"""
 
@@ -80,7 +85,18 @@ class AnthropicAdapter(LLMAdapter):
             "stream": stream,
         }
         if system_text:
-            payload["system"] = system_text
+            # 足够长的 system 前缀自动挂 Anthropic ephemeral cache_control,
+            # 跨场景/跨审校复用全书架构+人设+文风+Skill 前缀,直降 50-75% 输入费用。
+            if len(system_text) >= _CACHE_MIN_CHARS:
+                payload["system"] = [
+                    {
+                        "type": "text",
+                        "text": system_text,
+                        "cache_control": {"type": "ephemeral"},
+                    }
+                ]
+            else:
+                payload["system"] = system_text
         return payload
 
     # ---- 响应解析 ----
@@ -106,6 +122,8 @@ class AnthropicAdapter(LLMAdapter):
             model=data.get("model") or self.model_name,
             prompt_tokens=usage.get("input_tokens", 0),
             completion_tokens=usage.get("output_tokens", 0),
+            cached_tokens=int(usage.get("cache_read_input_tokens") or 0),
+            cache_creation_tokens=int(usage.get("cache_creation_input_tokens") or 0),
             # stop_reason 归一到 finish_reason:max_tokens 即被截断
             finish_reason=data.get("stop_reason") or "",
             reasoning=thinking,

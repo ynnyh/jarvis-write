@@ -176,6 +176,9 @@ async def write_scene(
     revision_directive: str = "",
     outline: Any = None,
     premise_block: str = "",
+    known_roster: str = "",
+    foreshadow_reminders: str = "",
+    personas: str = "",
 ) -> str:
     """写一个场景,返回正文。
 
@@ -198,6 +201,20 @@ async def write_scene(
     # 「注入」是两回事:检索到了但没注入(如重写路径)不该算消费。
     _record_retrieval_usage(db, project, scene, chapter_number, ctx, revision_directive)
 
+    # 稳定 system 前缀(跨 3-5 场与重写复用,命中 Prompt Caching)
+    sys_parts = [
+        p.strip()
+        for p in (
+            premise_block or "",
+            style_block or "",
+            deai_rules or "",
+            personas or "",
+            render_project_skill_block(db, project, "draft"),
+        )
+        if p and p.strip()
+    ]
+    sys_prefix = "\n\n".join(sys_parts) or None
+
     if revision_directive:
         from app.prompts.scene import _SCENE_REWRITE_PROMPT
 
@@ -210,6 +227,10 @@ async def write_scene(
             emotion_target=scene.emotion_target or "(未指定)",
             tension_directive=tension_directive(scene.tension_level),
             premise_block=premise_block or "",
+            hard_constraints=facts_block,
+            style_directives=style_block or "",
+            deai_rules=deai_rules or "",
+            skill_block=render_project_skill_block(db, project, "draft"),
             revision_directive=revision_directive,
             previous_text=_tail_of(scene.content, 2000),
             # 重写最容易把「与上一场的衔接」改丢:把上一场尾部单独摆出来当衔接参照
@@ -223,7 +244,7 @@ async def write_scene(
         )
         scene.status = "drafting"
         db.flush()
-        raw = await get_adapter_for(Task.SCENE_DRAFT).ask(prompt)
+        raw = await get_adapter_for(Task.SCENE_DRAFT).ask(prompt, system=sys_prefix)
         return _strip_scene_meta(raw)
 
     # 全章节拍全景:给本场写手看见「全章要走的路」,才有机会为后文埋引子。
@@ -236,6 +257,17 @@ async def write_scene(
         if (beats_view or "").strip()
         else ""
     )
+    # 角色资源账本(持有/能力闭集红线):不再硬编码为空串
+    resource_ledger = ""
+    try:
+        from app.engines.consistency import BibleService
+
+        resource_ledger = BibleService(db, project.id).resource_ledger_block(
+            chapter_number, [str(c) for c in (scene.characters or [])]
+        )
+    except Exception:  # noqa: BLE001 — 账本查询失败不阻断场景生成
+        resource_ledger = ""
+
     prompt = SCENE_DRAFT_PROMPT.format(
         chapter_number=chapter_number,
         chapter_title=chapter_title,
@@ -260,10 +292,14 @@ async def write_scene(
         scene_word_floor=max(400, (int(scene.target_words or 0) or 1500) * 2 // 3),
         scene_word_ceil=(int(scene.target_words or 0) or 1500) * 5 // 4,
         hard_constraints=facts_block,
-        resource_ledger="",
+        resource_ledger=resource_ledger,
+        known_roster=f"\n{known_roster}" if (known_roster or "").strip() else "",
+        foreshadow_reminders=f"\n{foreshadow_reminders}" if (foreshadow_reminders or "").strip() else "",
+        personas=f"\n{personas}" if (personas or "").strip() else "",
         rolling_summary=rolling_summary or "",
         recent_tail=recent_tail or "",
         handoff_contract=handoff_block or "",
+        tail_excerpts=tail_extra or "",
         previous_scene_tail=(
             # 用「上一场结尾」这个词而不是「上一场尾部」:与 prompt 正文里的措辞一致,
             # 便于阅读与检索;上一场为空(首场或上一场生成失败)时整块不出现。
@@ -277,7 +313,7 @@ async def write_scene(
     )
     scene.status = "drafting"
     db.flush()
-    raw = await get_adapter_for(Task.SCENE_DRAFT).ask(prompt)
+    raw = await get_adapter_for(Task.SCENE_DRAFT).ask(prompt, system=sys_prefix)
     text = _strip_scene_meta(raw)
     # 检索过来的一手材料也随正文存一份,前端「这一场参考了什么」可回显
     scene.accept_scores = {**(scene.accept_scores or {}), "retrieval": ctx.stats}

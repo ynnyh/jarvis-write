@@ -586,6 +586,10 @@ class LLMResponse:
     # 思考消耗的 token 数(usage.completion_tokens_details.reasoning_tokens)。
     # 部分中转只报数不给思考文本,空正文归因/思考参数陷阱识别都靠它。
     reasoning_tokens: int = 0
+    # Prompt Caching 命中/写入统计(Anthropic cache_read_input_tokens /
+    # OpenAI & DeepSeek prompt_tokens_details.cached_tokens)。0 = 未命中/未上报。
+    cached_tokens: int = 0
+    cache_creation_tokens: int = 0
     # 原始返回,调试用;不参与业务逻辑
     raw: dict = field(default_factory=dict)
 

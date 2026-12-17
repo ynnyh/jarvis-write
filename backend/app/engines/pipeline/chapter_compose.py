@@ -215,6 +215,28 @@ class Composer:
             skill_block=_novel_skill_block(ctx),
         )
 
+    def _stable_system_prefix(self) -> str:
+        """构建可跨调用复用的稳定 system 前缀(供 Anthropic/OpenAI/DeepSeek Prompt Caching)。
+
+        把全书级稳定块(架构摘要 / 核心梗 / 文风指令 / 去 AI 味规则 / Skill 包)
+        集中到 system 消息,让同章的草稿→定稿→回炉重写以及相邻章节命中前缀缓存。
+        """
+        ctx = self.ctx
+        parts: list[str] = []
+        arch = chapter_architecture_brief(ctx.project) if ctx.project is not None else ""
+        if (arch or "").strip():
+            parts.append(f"【全书架构摘要】\n{arch.strip()}")
+        if (ctx.premise_block or "").strip():
+            parts.append(ctx.premise_block.strip())
+        if (ctx.style_block or "").strip():
+            parts.append(f"【全书文风与写作指令】\n{ctx.style_block.strip()}")
+        if (ctx.deai_rules or "").strip():
+            parts.append(f"【反 AI 腔规则】\n{ctx.deai_rules.strip()}")
+        skill = _novel_skill_block(ctx)
+        if (skill or "").strip():
+            parts.append(skill.strip())
+        return "\n\n".join(parts)
+
     async def __call__(
         self, rev_block: str, draft_label: str = "1/6 生成草稿",
         finalize_label: str = "2/6 定稿修订", report=None,
@@ -222,15 +244,20 @@ class Composer:
         """草稿 → 定稿。返回 (draft, final)。"""
         if self._precomputed is not None and not rev_block:
             return self._precomputed
+        sys_prefix = self._stable_system_prefix() or None
         if report:
             report(draft_label)
         d = _strip_meta(
-            await get_adapter_for(Task.DRAFT).ask(self._draft_prompt(rev_block))
+            await get_adapter_for(Task.DRAFT).ask(
+                self._draft_prompt(rev_block), system=sys_prefix
+            )
         )
         if report:
             report(finalize_label)
         f = _strip_meta(
-            await get_adapter_for(Task.FINALIZE).ask(self._finalize_prompt(d))
+            await get_adapter_for(Task.FINALIZE).ask(
+                self._finalize_prompt(d), system=sys_prefix
+            )
         )
         return d, f
 

@@ -348,6 +348,21 @@ async def _prepare_chapter_context(
 
     premise_block = premise_block_for(db, project.id, outline)
 
+    # 检索增强(默认整章模式同样享受):2字中文词+FTS5+1-hop关系+伏笔原章回读
+    # 命中前文相关原文片段追加到 recent 末尾,命中的额外事实去重后补入 hard_constraints。
+    try:
+        from app.engines.pipeline.retrieval import (
+            render_tail_block,
+            retrieve_for_chapter,
+        )
+
+        ch_ret = retrieve_for_chapter(db, project.id, outline, chapter_number)
+        ret_tails = render_tail_block(ch_ret)
+        if ret_tails:
+            recent = (recent or "") + ret_tails
+    except Exception as exc:  # noqa: BLE001 — 检索是增强,绝不阻断生成
+        logger.debug("第 %d 章整章检索降级:%s", chapter_number, exc)
+
     # 章节订单(docs/20):确认订单存在才注入;无订单/草稿单 → None,存量行为零变化
     order_row = (
         db.query(OrderModel)
@@ -458,6 +473,11 @@ async def generate_chapter(
             # 逐场写手也要看得到核心梗(docs/19):梗是全书的纲,越界该在
             # 生成时拦住,而不是等定稿(场景级定稿只做文字收束,判不了情节)
             premise_block=ctx.premise_block,
+            known_roster=ctx.known_roster,
+            foreshadow_reminders=ctx.foreshadow_reminders,
+            personas=BibleService(db, project.id).personas_block(
+                [str(c) for c in (outline.characters_involved or [])]
+            ),
         )
         draft = scene_result.text
         # 场景级已有逐场情绪/画面判定,定稿只做「文字层面」的收束(去味诊断 +

@@ -149,6 +149,11 @@ class OpenAICompatibleAdapter(LLMAdapter):
                 )
                 or 0
             ),
+            cached_tokens=int(
+                (usage.get("prompt_tokens_details") or {}).get("cached_tokens")
+                or usage.get("prompt_cache_hit_tokens")
+                or 0
+            ),
             raw=data,
         )
         trapped = self._note_thinking_trap(resp)
