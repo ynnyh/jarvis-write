@@ -400,15 +400,20 @@ async def _run_synth_job(progress, spec: dict, task_id: int) -> dict:
     bgm_ducking = bool(params.get("bgm_ducking", False))
 
     def _run() -> Path:
+        extra: dict = {}
+        if ken_burns:
+            extra["ken_burns"] = True
+        if loudnorm:
+            extra["loudnorm"] = True
+        if bgm_ducking:
+            extra["bgm_ducking"] = True
         return synthesis.run_synthesis(
             progress,
             plan,
             burn_subtitles=burn,
             bgm_path=bgm,
             out_path=out_abs,
-            ken_burns=ken_burns,
-            loudnorm=loudnorm,
-            bgm_ducking=bgm_ducking,
+            **extra,
         )
 
     note_bits = [f"可拼 {plan.clip_count} 格", f"静帧占位 {plan.still_count} 格"]

@@ -4,6 +4,7 @@ import { Link, useNavigate } from "react-router-dom";
 import * as Dialog from "@radix-ui/react-dialog";
 import { api, Project, ProjectTodo, SequelDirection } from "../api";
 import TitleSuggest from "../components/TitleSuggest";
+import QuickStartGuide from "../components/QuickStartGuide";
 import RetrospectiveDialog from "../panels/RetrospectiveDialog";
 import { confirmDialog } from "../ui/ConfirmDialog";
 import EmptyState from "../ui/EmptyState";
@@ -258,6 +259,8 @@ export default function ProjectsPage() {
           <button className="primary" onClick={() => nav("/new")}>+ 新建小说</button>
         </div>
       </div>
+
+      <QuickStartGuide hasProjects={projects.length > 0} />
 
       <Dialog.Root open={importOpen} onOpenChange={(open) => { if (!open && !importing) setImportOpen(false); }}>
         <Dialog.Portal>

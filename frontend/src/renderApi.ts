@@ -93,6 +93,12 @@ export const renderApi = {
       "GET",
       `/api/projects/${pid}/drama/episodes/${eid}/batch-plan?chain_last_frame=${chainLastFrame ? "true" : "false"}`,
     ),
+  submitEpisodeBatchRender: (pid: number, eid: number, chainLastFrame = true) =>
+    req<{ submitted_count: number; skipped_count: number; skipped_seqs: number[] }>(
+      "POST",
+      `/api/projects/${pid}/drama/episodes/${eid}/batch-render`,
+      { chain_last_frame: chainLastFrame },
+    ),
 
   // 漫剧:按「格」出片
   submitDramaShot: (pid: number, sid: number) =>

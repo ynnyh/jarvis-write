@@ -189,8 +189,8 @@ def test_anime_meta(client):
     assert "comedy" in keys and len(keys) >= 5
     assert all(d["key"] != "auto" for d in m["directions"])
     assert m["episode_s"] == {"min": 20}
-    # 出片目标(视频站方言)目录:通用 + 即梦/可灵/MiniMax H3
-    assert [t["key"] for t in m["targets"]] == ["", "jimeng", "kling", "minimax-h3"]
+    # 出片目标(视频站方言)目录:通用 + 即梦/可灵/MiniMax H3/Seedance 2/Wan 2.5
+    assert [t["key"] for t in m["targets"]] == ["", "jimeng", "kling", "minimax-h3", "seedance-2", "wan-2.5"]
 
 
 def test_anime_create_validations(client):

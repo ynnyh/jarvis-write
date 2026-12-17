@@ -656,6 +656,59 @@ async def get_episode_batch_plan(
     return plan_episode_batch(shots, chain_last_frame=chain_last_frame).to_dict()
 
 
+class BatchRenderIn(BaseModel):
+    chain_last_frame: bool = True
+
+
+@router.post("/api/projects/{project_id}/drama/episodes/{episode_id}/batch-render")
+async def submit_episode_batch_render(
+    project_id: int,
+    episode_id: int,
+    body: BatchRenderIn,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """整集一键自动补齐渲染:智能跳过已有视频的格,按镜号顺序自动为缺失格排队出片。"""
+    from app.engines.render.batch_plan import plan_episode_batch
+
+    get_project_or_404(db, project_id)
+    cfg = _get_config_row(db, user.id)
+    if cfg is None or not decrypt(cfg.token):
+        raise HTTPException(status_code=400, detail="请先到「设置 → 出片引擎」配置令牌。")
+    ep = (
+        db.query(DramaEpisode)
+        .filter(DramaEpisode.id == episode_id, DramaEpisode.project_id == project_id)
+        .first()
+    )
+    if ep is None:
+        raise HTTPException(status_code=404, detail="这一集不存在。")
+    shots = (
+        db.query(DramaShot)
+        .filter(DramaShot.episode_id == episode_id)
+        .order_by(DramaShot.seq)
+        .all()
+    )
+    plan = plan_episode_batch(shots, chain_last_frame=body.chain_last_frame)
+    by_seq = {int(s.seq): s for s in shots}
+    submitted: list[dict] = []
+    skipped: list[int] = []
+    for item in plan.items:
+        if item.action == "skip_done":
+            skipped.append(item.seq)
+            continue
+        shot = by_seq.get(item.seq)
+        if shot is None:
+            continue
+        res = await submit_drama_shot(project_id, shot.id, db=db, user=user)
+        submitted.append({"seq": item.seq, "shot_id": shot.id, **res})
+    return {
+        "submitted_count": len(submitted),
+        "skipped_count": len(skipped),
+        "submitted": submitted,
+        "skipped_seqs": skipped,
+    }
+
+
 @router.post("/api/projects/{project_id}/drama/episodes/{episode_id}/synth")
 async def submit_episode_synth(
     project_id: int, episode_id: int, body: SynthIn,

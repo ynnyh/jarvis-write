@@ -29,6 +29,7 @@ export function SynthSection({ pid, eid, shots, onDone }: {
   const [previewUrl, setPreviewUrl] = useState("");
   const [batchPlan, setBatchPlan] = useState<EpisodeBatchPlan | null>(null);
   const [planLoading, setPlanLoading] = useState(false);
+  const [batchRunning, setBatchRunning] = useState(false);
 
   // 初载:接续最新一次合成的状态与成片;BGM 试听
   useEffect(() => {
@@ -84,6 +85,27 @@ export function SynthSection({ pid, eid, shots, onDone }: {
       const p = await renderApi.episodeBatchPlan(pid, eid, true);
       setBatchPlan(p);
     } catch (e) { toast.err("批量预检失败", errMsg(e)); } finally { setPlanLoading(false); }
+  }
+
+  async function runBatchRender() {
+    if (!batchPlan) return;
+    const toRun = batchPlan.total_shots - batchPlan.skip_done;
+    if (toRun <= 0) {
+      toast.ok("本集所有分镜均已出片", "可直接点「合成整集」");
+      return;
+    }
+    const ok = await confirmDialog({
+      title: `一键补齐本集 ${toRun} 个缺失镜头?`,
+      body: `将跳过已出片的 ${batchPlan.skip_done} 镜，为剩余 ${toRun} 镜自动排队出片（预计视频总时长约 ${batchPlan.estimated_video_s} 秒）。`,
+      confirmText: "确认批量出片",
+    });
+    if (!ok) return;
+    setBatchRunning(true);
+    try {
+      const r = await renderApi.submitEpisodeBatchRender(pid, eid, true);
+      toast.ok("已提交整集批量出片", `排队 ${r.submitted_count} 镜 · 跳过已有 ${r.skipped_count} 镜`);
+      onDone();
+    } catch (e) { toast.err("批量出片失败", errMsg(e)); } finally { setBatchRunning(false); }
   }
 
   async function synthNow() {
@@ -187,6 +209,10 @@ export function SynthSection({ pid, eid, shots, onDone }: {
               共 {batchPlan.total_shots} 镜 · 已有跳过 {batchPlan.skip_done} · 可直出 {batchPlan.ready_video} · 缺首帧 {batchPlan.need_still} · 预计 {batchPlan.estimated_video_s} 秒
             </span>
             <span className="grow" />
+            <button className="btn-sm primary" disabled={batchRunning || batchPlan.total_shots === batchPlan.skip_done}
+              onClick={() => void runBatchRender()}>
+              {batchRunning ? "排队中…" : "一键补齐缺失镜头"}
+            </button>
             <button className="btn-sm" onClick={() => setBatchPlan(null)}>收起</button>
           </div>
           <div className="muted" style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
