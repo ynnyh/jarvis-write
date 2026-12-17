@@ -620,6 +620,51 @@ class SynthIn(BaseModel):
     bgm_ducking: bool = False
 
 
+class T2IRequest(BaseModel):
+    provider: str = Field(default="openai_media", description="volcengine | openai_media")
+    prompt: str = Field(min_length=1, max_length=2000)
+    negative: str = Field(default="", max_length=800)
+    size: str = Field(default="1024x1792")
+    base_url: str = Field(default="")
+    api_key: str = Field(default="")
+    image_model: str = Field(default="")
+    ref_images: list[str] = Field(default_factory=list)
+
+
+@router.post("/api/render/image")
+async def generate_image_t2i(req: T2IRequest, user=Depends(get_current_user)):
+    """站内文生图(T2I):直连 MediaProvider(火山即梦 Seedream / OpenAI 兼容网关)出角色/场景/首帧图。"""
+    from app.engines.render.providers import MediaProviderConfig, create_media_provider
+
+    if req.base_url.strip():
+        assert_public_base_url(req.base_url.strip())
+    if not req.api_key.strip():
+        raise HTTPException(status_code=400, detail="请提供生图接口的 api_key。")
+    try:
+        provider = create_media_provider(
+            MediaProviderConfig(
+                name=req.provider,
+                base_url=req.base_url.strip(),
+                api_key=req.api_key.strip(),
+                image_model=req.image_model.strip(),
+            )
+        )
+        receipt = await provider.generate_image(
+            prompt=req.prompt,
+            negative=req.negative,
+            size=req.size,
+            ref_images=req.ref_images or None,
+        )
+    except (ValueError, NotImplementedError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "provider": receipt.provider,
+        "status": receipt.status,
+        "output_url": receipt.output_url,
+        "task_id": receipt.task_id,
+    }
+
+
 @router.get("/api/render/providers")
 async def get_render_providers(user=Depends(get_current_user)):
     """返回已注册的扩展媒体供应商列表(火山即梦 / OpenAI 兼容网关 / 本地 ComfyUI 等)。"""

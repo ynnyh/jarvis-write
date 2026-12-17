@@ -4,6 +4,8 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
+import { toast } from "../ui/Toaster";
+import { errMsg } from "../pollJob";
 
 const STORAGE_KEY = "jarvis-write.quickstart.dismissed.v1";
 
@@ -17,6 +19,7 @@ export default function QuickStartGuide({ hasProjects }: { hasProjects: boolean 
     }
   });
   const [llmReady, setLlmReady] = useState<boolean | null>(null);
+  const [seeding, setSeeding] = useState(false);
 
   useEffect(() => {
     if (dismissed || typeof api.health !== "function") return;
@@ -50,12 +53,29 @@ export default function QuickStartGuide({ hasProjects }: { hasProjects: boolean 
     }
   }
 
+  async function openDemoBook() {
+    if (typeof api.seedDemoBook !== "function") return;
+    setSeeding(true);
+    try {
+      const r = await api.seedDemoBook();
+      toast.ok(r.created ? "已创建示范书" : "已打开示范书", `正在进入《${r.title}》`);
+      nav(`/projects/${r.project_id}/write`);
+    } catch (e) {
+      toast.err("示范书打开失败", errMsg(e));
+    } finally {
+      setSeeding(false);
+    }
+  }
+
   return (
     <div className="card mb-3" data-testid="quickstart-guide">
       <div className="card-head mb-2">
         <b>3 步上手藏山</b>
         <span className="muted">不用研究复杂设置，按顺序点这三步就能开始写书与出片</span>
         <span className="grow" />
+        <button className="btn-sm primary" disabled={seeding} onClick={() => void openDemoBook()}>
+          {seeding ? "准备中…" : "免 Key 看示范书"}
+        </button>
         <button className="btn-sm" onClick={dismiss}>
           不再显示
         </button>

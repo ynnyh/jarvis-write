@@ -52,6 +52,22 @@ class DashboardOut(BaseModel):
     projects: list[ProjectTodo] = []
 
 
+@router.post("/seed-demo")
+def create_demo_book(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """一键生成(或打开)免 Key 示范书《青衫断案录》,让新用户 1 秒体验完整工作台。"""
+    from app.engines.demo_book import seed_demo_project
+
+    proj, created = seed_demo_project(db, user_id=user.id)
+    return {
+        "project_id": proj.id,
+        "title": proj.title,
+        "created": created,
+    }
+
+
 @router.get("/dashboard", response_model=DashboardOut)
 def dashboard(
     db: Session = Depends(get_db),

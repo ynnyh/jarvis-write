@@ -1420,6 +1420,8 @@ export const api = {
   // 首页驾驶舱:跨书聚合「今天该干什么」(待对账/逾期伏笔/文扑预警/失配章)
   dashboard: () =>
     req<ProjectDashboard>("GET", `/api/projects/dashboard`),
+  seedDemoBook: () =>
+    req<{ project_id: number; title: string; created: boolean }>("POST", "/api/projects/seed-demo", {}),
   // 本章作战图:写前一屏聚合(梗/纲/人物/伏笔账/承上钩子)
   getChapterDossier: (pid: number, n: number) =>
     req<ChapterDossier>("GET", `/api/projects/${pid}/chapters/${n}/dossier`),
