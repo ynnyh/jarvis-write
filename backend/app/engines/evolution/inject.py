@@ -32,6 +32,25 @@ def load_confirmed_memories(db: Session, user_id: int | None) -> list[EvolutionM
     )
 
 
+def render_live_memory_block(db: Session, user_id: int | None, *, limit: int = 5) -> str:
+    """连载写稿/审校实时注入块(N3):把作者已确认的文风/教训直接带入正在写的小说,
+    不再只停留在开书第 2 屏。空记忆或无 user_id 返回空串,零副作用。
+    """
+    mems = load_confirmed_memories(db, user_id)[:limit]
+    lines = [
+        f"- ({_KIND_LABELS.get(m.kind, '偏好')}) {m.content}"
+        for m in mems
+        if str(getattr(m, "content", "") or "").strip()
+    ]
+    if not lines:
+        return ""
+    return (
+        "\n【作者长期偏好与写作教训(作者已确认,本章务必遵守)】\n"
+        + "\n".join(lines)
+        + "\n"
+    )
+
+
 def render_memory_block(memories: list[Any]) -> str:
     """记忆 → 注入块;空列表返回空串(prompt 一字不变)。以换行开头,便于直接拼接。"""
     lines = [

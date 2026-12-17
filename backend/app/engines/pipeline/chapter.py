@@ -320,6 +320,14 @@ async def _prepare_chapter_context(
     # 生成时就别写,别全靠事后洗(InkOS 疲劳词表思路)。追加进 style_block,
     # 草稿/定稿/守卫压缩/去味重写全链路都吃得到;全书干净时只有静态黑名单。
     style_block += fatigue_block(recent_full)
+    # 进化记忆实时注入(N3):作者已确认的长期文风/教训直接进入连载写稿
+    try:
+        from app.engines.evolution.inject import render_live_memory_block
+
+        style_block += render_live_memory_block(db, getattr(project, "user_id", None))
+    except Exception:  # noqa: BLE001
+        pass
+
     # 雷区清单(作者明令禁止的桥段):同样追加进 style_block——草稿/定稿/守卫/
     # 去味全链路可见,一次标注全书生效(补齐批注跨不了章的缺口)。无雷区 → 空串。
     style_block += banned_block(db, project.id)
