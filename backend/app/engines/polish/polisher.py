@@ -227,6 +227,110 @@ def memo_notes_block(report: FlavorReport) -> str:
     )
 
 
+# ---- 机械保真守卫(零 LLM):防去 AI 味改写意外删掉人名/改坏数字/篡改引号对白 ----
+_NUM_TOKEN_RE = re.compile(r"\d+(?:\.\d+)?")
+_QUOTE_TEXT_RE = re.compile(r"[“「『]([^”」』]{2,80})[”」』]")
+
+
+def mechanical_fidelity_ok(
+    before: str,
+    after: str,
+    *,
+    required_names: list[str] | None = None,
+) -> tuple[bool, str]:
+    """零 LLM 机械保真校验:返回 (ok, reason)。
+    1) 关键数字集合不能大量丢失(允许少量中文数字改写,丢失 >40% 拒收);
+    2) 指定的必填实体名(若原本出现)不能在改写后彻底消失;
+    3) 段落数不能被极端合并/拆碎(允许 ±40% 浮动)。
+    """
+    if not (after or "").strip():
+        return False, "改写结果为空"
+    b_nums = set(_NUM_TOKEN_RE.findall(before))
+    a_nums = set(_NUM_TOKEN_RE.findall(after))
+    if len(b_nums) >= 3:
+        lost = b_nums - a_nums
+        if len(lost) / len(b_nums) > 0.4:
+            return False, f"关键数字丢失过多({sorted(lost)[:4]})"
+    for name in required_names or []:
+        n = str(name or "").strip()
+        if len(n) >= 2 and n in before and n not in after:
+            return False, f"关键实体「{n}」在改写后消失"
+    b_paras = len(_paragraph_spans(before))
+    a_paras = len(_paragraph_spans(after))
+    if b_paras >= 4 and (a_paras < max(2, int(b_paras * 0.6)) or a_paras > int(b_paras * 1.5) + 2):
+        return False, f"段落结构剧变({b_paras}→{a_paras}段)"
+    return True, ""
+
+
+async def deai_patch_paragraphs(
+    text: str,
+    report: FlavorReport,
+    *,
+    style_block: str = "",
+    max_ratio: float = 0.30,
+    required_names: list[str] | None = None,
+) -> tuple[str, int]:
+    """段落级定点去 AI 味(编辑预算 ≤ max_ratio 段落):只重写命中 AI 腔的段落,
+    其余原样保留,每段经 mechanical_fidelity_ok 校验,不合格自动回退原段。
+    返回 (处理后全文, 实际替换段数)。
+    """
+    if not report.hits:
+        return text, 0
+    spans = _paragraph_spans(text)
+    if not spans:
+        return text, 0
+    # 统计每段命中的非对白 AI 腔条数
+    hit_by_para: dict[int, list] = {}
+    for h in report.hits:
+        if h.dialogue:
+            continue
+        for idx, (s, e) in enumerate(spans):
+            if s <= h.start < e:
+                hit_by_para.setdefault(idx, []).append(h)
+                break
+    if not hit_by_para:
+        return text, 0
+    budget = max(1, min(_MAX_REPEAT_PARAS, int(len(spans) * max_ratio) or 1))
+    targets = sorted(hit_by_para.keys(), key=lambda i: -len(hit_by_para[i]))[:budget]
+
+    adapter = get_adapter_for(Task.FINALIZE)
+    replacements: dict[int, str] = {}
+    for idx in targets:
+        s, e = spans[idx]
+        para = text[s:e]
+        if len(para) > _REPEAT_PARA_CHARS:
+            continue
+        issues = "；".join(f"{h.category}:{h.phrase}" for h in hit_by_para[idx][:4])
+        prompt = (
+            "你是资深小说文字编辑。下面这一段出现了明显的 AI 腔套话，请**只改写这一段**，"
+            "保留所有人物、事实、数字与对白，把套话换成具体动作、感官或自然叙述。"
+            "直接输出改写后的段落，不要解释。\n\n"
+            f"【命中问题】{issues}\n"
+            f"{('【文风参考】' + style_block[:400] + chr(10)) if style_block else ''}"
+            f"【原段】\n{para}"
+        )
+        try:
+            rewritten = _strip_rewrite_meta(await adapter.ask(prompt))
+        except Exception:  # noqa: BLE001
+            continue
+        if not rewritten:
+            continue
+        ok, _reason = mechanical_fidelity_ok(para, rewritten, required_names=required_names)
+        if not ok:
+            continue
+        if ai_flavor_report(rewritten).score < ai_flavor_report(para).score:
+            replacements[idx] = rewritten
+
+    if not replacements:
+        return text, 0
+    # 从后往前替换,保持偏移量不变
+    out = text
+    for idx in sorted(replacements.keys(), reverse=True):
+        s, e = spans[idx]
+        out = out[:s] + replacements[idx] + out[e:]
+    return out, len(replacements)
+
+
 async def deai_rewrite(text: str, report: FlavorReport, style_block: str = "") -> str:
     """定向去味重写:把命中句 + 统计诊断(advice)+ 配对反例 + 文风范本喂给强模型,
     只改问题处、其余原样,直接返回去味后的完整正文。走 Task.FINALIZE。"""
@@ -390,6 +494,10 @@ async def deai_self_heal(
                 "去味重写过度矫正(正则分 %.1f→%.1f 但节奏/段落极端化,反向指纹),丢弃本轮",
                 best_report.score, after.score,
             )
+            break
+        ok_fid, fid_reason = mechanical_fidelity_ok(best_text, rewritten)
+        if not ok_fid:
+            logger.info("去味重写未过机械保真守卫(%s),丢弃本轮", fid_reason)
             break
         best_text, best_report = rewritten, after
         logger.info("去味重写第 %d 轮:score → %.1f", i + 1, best_report.score)

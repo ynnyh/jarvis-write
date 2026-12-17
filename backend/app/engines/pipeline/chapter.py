@@ -363,6 +363,16 @@ async def _prepare_chapter_context(
     except Exception as exc:  # noqa: BLE001 — 检索是增强,绝不阻断生成
         logger.debug("第 %d 章整章检索降级:%s", chapter_number, exc)
 
+    # 反转预备(转折章专属) + POV 视角防剧透红线(借鉴 MOIRAI 认识论隔离)
+    from app.engines.consistency.reader_knowledge import pov_guard_block
+
+    pov_guard = pov_guard_block(
+        db, project.id, chapter_number,
+        pov_characters=[str(c) for c in (outline.characters_involved or [])],
+    )
+    if pov_guard:
+        twist_prep = (twist_prep or "") + pov_guard
+
     # 章节订单(docs/20):确认订单存在才注入;无订单/草稿单 → None,存量行为零变化
     order_row = (
         db.query(OrderModel)

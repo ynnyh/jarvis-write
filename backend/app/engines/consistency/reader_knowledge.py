@@ -120,6 +120,56 @@ def is_twist_chapter(outline: Outline | None) -> bool:
     return bool(_twist_signals(outline))
 
 
+def pov_guard_block(
+    db: Session,
+    project_id: int,
+    chapter_number: int,
+    *,
+    pov_characters: list[str] | None = None,
+) -> str:
+    """POV 视角安全防剧透块(借鉴 MOIRAI 认识论隔离):
+    找出「角色尚未获知、仅作者/其他角色掌握的重大事实」,单独隔离成防泄露红线,
+    防止第三人称限知视角出现角色未卜先知。零 LLM,无敏感底牌时返回空串。
+    """
+    view = build_reader_view(db, project_id, chapter_number)
+    if not view.held:
+        return ""
+    pov_set = {str(c).strip() for c in (pov_characters or []) if str(c).strip()}
+    # 排除当前出场角色本身已掌握的秘密(已掌握不算泄露)
+    known_by_pov: set[int] = set()
+    if pov_set:
+        from app.engines.consistency import BibleService
+
+        bible = BibleService(db, project_id)
+        pov_ids = {
+            str(ent.id)
+            for name in pov_set
+            if (ent := bible.find_entity(name)) is not None
+        }
+        if pov_ids:
+            rows = (
+                db.query(KnowledgeState.fact_id)
+                .filter(
+                    KnowledgeState.project_id == project_id,
+                    KnowledgeState.knower.in_(pov_ids),
+                    KnowledgeState.known_from_chapter <= chapter_number,
+                    KnowledgeState.knower_state == "known",
+                )
+                .all()
+            )
+            known_by_pov = {r[0] for r in rows}
+
+    secrets = [f for f in view.held if f.id not in known_by_pov][:_MAX_HELD_CARDS]
+    if not secrets:
+        return ""
+    lines = [f"- {f.content[:120]}" for f in secrets]
+    return (
+        "\n【POV 视角防剧透红线(以下为作者底牌,当前视角角色尚不知情,禁止提前点破或未卜先知)】\n"
+        + "\n".join(lines)
+        + "\n"
+    )
+
+
 def build_reader_view(
     db: Session,
     project_id: int,

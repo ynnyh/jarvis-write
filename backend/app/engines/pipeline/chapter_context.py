@@ -31,6 +31,13 @@ def _recent_tail(db: Session, project_id: int, current: int) -> str:
 
 
 def _rolling_summary(db: Session, project_id: int, current: int) -> str:
+    """3 层自适应前情记忆(借鉴 chinese-longnovel-skill & ainovel-cli):
+    - 第 1-15 章:直接返回最新 rolling_summary(保持原口径);
+    - 第 16+ 章:远期全书总览(rolling_summary) + 近 10 章逐章脉络(Outline.summary),
+      避免 100+ 章长篇所有中近段因果被压扁进 800 字单轨。
+    """
+    from app.db.models import Outline
+
     row = (
         db.query(ChapterSummary)
         .filter(
@@ -40,4 +47,30 @@ def _rolling_summary(db: Session, project_id: int, current: int) -> str:
         .order_by(ChapterSummary.chapter_number.desc())
         .first()
     )
-    return row.rolling_summary if row else "(无,本章为开篇)"
+    if not row:
+        return "(无,本章为开篇)"
+    base = (row.rolling_summary or "").strip() or "(无)"
+    if current <= 15:
+        return base
+    outlines = (
+        db.query(Outline)
+        .filter(
+            Outline.project_id == project_id,
+            Outline.chapter_number < current,
+            Outline.chapter_number >= max(1, current - 10),
+        )
+        .order_by(Outline.chapter_number.asc())
+        .all()
+    )
+    recent_lines = [
+        f"· 第{o.chapter_number}章《{o.title or ''}》:{(o.summary or '').strip()[:120]}"
+        for o in outlines
+        if (o.summary or "").strip()
+    ]
+    if not recent_lines:
+        return base
+    return (
+        f"【全书远期总览】\n{base}\n\n"
+        f"【近 {len(recent_lines)} 章逐章脉络(防中近段失忆)】\n"
+        + "\n".join(recent_lines)
+    )
