@@ -161,9 +161,24 @@ def _subtitle_font() -> str:
     return "Microsoft YaHei" if os.name == "nt" else "Noto Sans CJK SC"
 
 
-def build_command(plan: SynthPlan, *, burn_subtitles: bool, bgm_path: Path | None,
-                  out_path: Path, srt_rel: str = "sub.srt") -> list[str]:
-    """拼 ffmpeg 命令。输入顺序:各片段(clip 普通 / still -loop)→ BGM(无限循环)。"""
+def build_command(
+    plan: SynthPlan,
+    *,
+    burn_subtitles: bool,
+    bgm_path: Path | None,
+    out_path: Path,
+    srt_rel: str = "sub.srt",
+    ken_burns: bool = False,
+    loudnorm: bool = False,
+    bgm_ducking: bool = False,
+) -> list[str]:
+    """拼 ffmpeg 命令。输入顺序:各片段(clip 普通 / still -loop)→ BGM(无限循环)。
+
+    专业级增强选项(默认 False 保持老调用与单测兼容,前端/服务按需开启):
+    - ken_burns: 静帧占位启用缓慢缩放动效(zoompan),告别死图;
+    - loudnorm:  人声/成片主轨做 EBU R128(-16 LUFS)响度归一化;
+    - bgm_ducking: BGM 叠加 sidechaincompress 人声闪避(对白响起时自动压低背景乐)。
+    """
     cmd: list[str] = [ffmpeg_bin() or "ffmpeg", "-y"]
     for item in plan.items:
         if item.kind == "still":
@@ -178,10 +193,19 @@ def build_command(plan: SynthPlan, *, burn_subtitles: bool, bgm_path: Path | Non
     chains: list[str] = []
     concat_in = ""
     for i, item in enumerate(plan.items):
-        chains.append(
-            f"[{i}:v]scale={w}:{h}:force_original_aspect_ratio=decrease,"
-            f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30[v{i}]"
-        )
+        if item.kind == "still" and ken_burns:
+            frames = max(30, int(round(item.duration_s * 30)))
+            chains.append(
+                f"[{i}:v]scale={w * 2}:{h * 2}:force_original_aspect_ratio=increase,"
+                f"crop={w * 2}:{h * 2},"
+                f"zoompan=z='min(zoom+0.0008,1.12)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
+                f":d={frames}:s={w}x{h}:fps=30,setsar=1[v{i}]"
+            )
+        else:
+            chains.append(
+                f"[{i}:v]scale={w}:{h}:force_original_aspect_ratio=decrease,"
+                f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30[v{i}]"
+            )
         if item.has_audio and item.kind == "clip":
             chains.append(f"[{i}:a]aresample=44100,aformat=channel_layouts=stereo[a{i}]")
         else:
@@ -194,12 +218,23 @@ def build_command(plan: SynthPlan, *, burn_subtitles: bool, bgm_path: Path | Non
         style = f"FontName={_subtitle_font()},FontSize=14,Outline=1,Shadow=0,MarginV=30"
         chains.append(f"[vc]subtitles={srt_rel}:force_style='{style}'[vf]")
         video_out = "vf"
+
+    ac_label = "ac"
+    if loudnorm:
+        chains.append("[ac]loudnorm=I=-16:TP=-1.5:LRA=11[acn]")
+        ac_label = "acn"
+
     if bgm_path is not None:
         chains.append(f"[{bgm_idx}:a]volume={_BGM_VOLUME}[bg]")
-        chains.append("[ac][bg]amix=inputs=2:duration=first:dropout_transition=0[aout]")
+        if bgm_ducking:
+            chains.append(f"[{ac_label}]asplit=2[ac_sc][ac_mix]")
+            chains.append("[bg][ac_sc]sidechaincompress=threshold=0.04:ratio=6:attack=20:release=250[bg_duck]")
+            chains.append("[ac_mix][bg_duck]amix=inputs=2:duration=first:dropout_transition=0[aout]")
+        else:
+            chains.append(f"[{ac_label}][bg]amix=inputs=2:duration=first:dropout_transition=0[aout]")
         audio_out = "aout"
     else:
-        audio_out = "ac"
+        audio_out = ac_label
 
     cmd += [
         "-filter_complex", ";".join(chains),

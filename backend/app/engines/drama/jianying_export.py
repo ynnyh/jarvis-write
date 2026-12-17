@@ -40,9 +40,40 @@ def _board_notes_srt(shots: list[DramaShot]) -> str:
     return srt_blocks(items)
 
 
-def build_jianying_draft_zip(project_title: str, episode: DramaEpisode,
-                             shots: list[DramaShot]) -> bytes:
-    """生成剪映草稿 zip(解压到剪映草稿目录即被识别)。"""
+def _resolve_local_assets(shots: list[DramaShot]) -> list[tuple[int, str, Path]]:
+    """收集本集已在本地磁盘落盘的视频/静帧实体文件:[(seq, kind, path)]。"""
+    from app import storage
+
+    root = storage.upload_root()
+    found: list[tuple[int, str, Path]] = []
+    for s in shots:
+        clip_ref = str(getattr(s, "clip_ref", "") or "").strip()
+        if clip_ref and not clip_ref.startswith(("http://", "https://")):
+            p = (root / clip_ref).resolve()
+            if p.is_file():
+                found.append((int(s.seq), "clip", p))
+                continue
+        still_ref = str(getattr(s, "still_ref", "") or "").strip()
+        if still_ref and not still_ref.startswith(("http://", "https://")):
+            p = (root / still_ref).resolve()
+            if p.is_file():
+                found.append((int(s.seq), "still", p))
+    return found
+
+
+def build_jianying_draft_zip(
+    project_title: str,
+    episode: DramaEpisode,
+    shots: list[DramaShot],
+    *,
+    include_assets: bool = True,
+    bgm_path: Path | None = None,
+) -> bytes:
+    """生成剪映草稿 zip(解压到剪映草稿目录即被识别)。
+
+    V3 升级:当本地已有渲染好的 MP4 片段/静帧/BGM 时,一并打包进 `assets/` 目录并
+    附带 `素材清单.txt`,用户打开草稿即可按时间轴直接导入/微调。
+    """
     import pyJianYingDraft as draft
 
     sf = draft.ScriptFile(1080, 1920, 30, True)
@@ -59,10 +90,22 @@ def build_jianying_draft_zip(project_title: str, episode: DramaEpisode,
         draft_dir.mkdir()
         sf.dump(str(draft_dir / "draft_content.json"))
 
+        local_assets = _resolve_local_assets(shots) if include_assets else []
         buf = BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
             for f in draft_dir.iterdir():
                 zf.write(f, f"{draft_dir.name}/{f.name}")
+            manifest_lines: list[str] = []
+            for seq, kind, path in local_assets:
+                arc_name = f"assets/shot_{seq:03d}_{kind}{path.suffix}"
+                zf.write(path, f"{draft_dir.name}/{arc_name}")
+                manifest_lines.append(f"第{seq}镜 ({kind}) -> {arc_name}")
+            if include_assets and bgm_path is not None and Path(bgm_path).is_file():
+                bgm_arc = f"assets/bgm{Path(bgm_path).suffix}"
+                zf.write(bgm_path, f"{draft_dir.name}/{bgm_arc}")
+                manifest_lines.append(f"BGM -> {bgm_arc}")
+            if manifest_lines:
+                zf.writestr(f"{draft_dir.name}/素材清单.txt", "\n".join(manifest_lines))
             readme = (
                 f"《{project_title}》第 {episode.ep_index}集《{episode.title}》剪映草稿\n\n"
                 "使用方法:\n"
@@ -72,7 +115,7 @@ def build_jianying_draft_zip(project_title: str, episode: DramaEpisode,
                 "2. 重启剪映,草稿列表会出现本集,打开即是:\n"
                 "   - 「台词」文本轨:每句台词已按分镜时间码排好;\n"
                 "   - 「分镜占位」文本轨:每镜一条标记(第N镜·景别·画面),拖素材对齐用,替换完删除。\n"
-                "3. 把你生成的每镜视频/静帧按占位位置拖上视频轨即可。\n"
+                f"3. 本包已随附 {len(local_assets)} 份本地已渲染素材(在 assets/ 目录),直接拖入视频轨即可。\n"
             )
             zf.writestr(f"{draft_dir.name}/使用说明.txt", readme)
         return buf.getvalue()
