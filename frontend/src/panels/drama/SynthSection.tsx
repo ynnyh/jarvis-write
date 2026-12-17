@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { DramaShot } from "../../dramaApi";
-import type { RenderTaskOut } from "../../renderApi";
+import type { EpisodeBatchPlan, RenderTaskOut } from "../../renderApi";
 import { renderApi } from "../../renderApi";
 import { useJob } from "../../ui/useJob";
 import { downloadFile } from "../../api";
@@ -19,11 +19,16 @@ export function SynthSection({ pid, eid, shots, onDone }: {
 }) {
   const { run } = useJob();
   const [burn, setBurn] = useState(true);
+  const [kenBurns, setKenBurns] = useState(true);
+  const [loudnorm, setLoudnorm] = useState(true);
+  const [bgmDucking, setBgmDucking] = useState(true);
   const [busy, setBusy] = useState(false);
   const [bgmBusy, setBgmBusy] = useState(false);
   const [bgmUrl, setBgmUrl] = useState("");
   const [synth, setSynth] = useState<RenderTaskOut | null>(null);
   const [previewUrl, setPreviewUrl] = useState("");
+  const [batchPlan, setBatchPlan] = useState<EpisodeBatchPlan | null>(null);
+  const [planLoading, setPlanLoading] = useState(false);
 
   // 初载:接续最新一次合成的状态与成片;BGM 试听
   useEffect(() => {
@@ -73,10 +78,23 @@ export function SynthSection({ pid, eid, shots, onDone }: {
     } catch (e) { toast.err("删除失败", errMsg(e)); } finally { setBgmBusy(false); }
   }
 
+  async function loadBatchPlan() {
+    setPlanLoading(true);
+    try {
+      const p = await renderApi.episodeBatchPlan(pid, eid, true);
+      setBatchPlan(p);
+    } catch (e) { toast.err("批量预检失败", errMsg(e)); } finally { setPlanLoading(false); }
+  }
+
   async function synthNow() {
     setBusy(true);
     try {
-      const r = await renderApi.submitEpisodeSynth(pid, eid, burn);
+      const r = await renderApi.submitEpisodeSynth(pid, eid, {
+        burn_subtitles: burn,
+        ken_burns: kenBurns,
+        loudnorm,
+        bgm_ducking: bgmDucking,
+      });
       await run(() => Promise.resolve({ job_id: r.job_id }),
         { kind: `render:synth:e${eid}` });
       const s = (await renderApi.episodeSynthStatus(pid, eid)).synth;
@@ -98,6 +116,9 @@ export function SynthSection({ pid, eid, shots, onDone }: {
           可拼 {clipCount} 格 · 静帧占位 {stillCount} 格{skipCount > 0 ? ` · 跳过 ${skipCount} 格` : ""}
         </span>
         <span className="grow" />
+        <button className="btn-sm" disabled={planLoading} onClick={() => void loadBatchPlan()}>
+          {planLoading ? "预检中…" : "批量渲染预检"}
+        </button>
         <button className="primary" disabled={busy || clipCount + stillCount === 0}
           title={clipCount + stillCount === 0 ? "先给分镜格出片或挂静帧" : "整集一次编码,几分钟属正常"}
           onClick={() => void synthNow()}>
@@ -133,6 +154,50 @@ export function SynthSection({ pid, eid, shots, onDone }: {
           <b className="hint">按每格台词与实际时长压字幕;想拿去剪映自己压就关掉</b>
         </span>
       </label>
+
+      <label className="guard-toggle">
+        <input type="checkbox" checked={kenBurns} onChange={(e) => setKenBurns(e.target.checked)} />
+        <span>
+          静帧 Ken Burns 缓推
+          <b className="hint">没出视频的静帧占位自动加缓慢推镜动效,告别死图</b>
+        </span>
+      </label>
+
+      <label className="guard-toggle">
+        <input type="checkbox" checked={loudnorm} onChange={(e) => setLoudnorm(e.target.checked)} />
+        <span>
+          响度统一 (-16 LUFS)
+          <b className="hint">按短视频平台标准统一全集人声响度,避免忽大忽小</b>
+        </span>
+      </label>
+
+      <label className="guard-toggle">
+        <input type="checkbox" checked={bgmDucking} onChange={(e) => setBgmDucking(e.target.checked)} />
+        <span>
+          BGM 人声闪避
+          <b className="hint">有台词时自动压低背景乐,台词更清晰(需上传 BGM)</b>
+        </span>
+      </label>
+
+      {batchPlan && (
+        <div className="notice mt-2">
+          <div className="card-head mb-1">
+            <b>整集渲染前确认单</b>
+            <span className="muted">
+              共 {batchPlan.total_shots} 镜 · 已有跳过 {batchPlan.skip_done} · 可直出 {batchPlan.ready_video} · 缺首帧 {batchPlan.need_still} · 预计 {batchPlan.estimated_video_s} 秒
+            </span>
+            <span className="grow" />
+            <button className="btn-sm" onClick={() => setBatchPlan(null)}>收起</button>
+          </div>
+          <div className="muted" style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+            {batchPlan.items.map((it) => (
+              <span key={it.seq} className="badge">
+                第{it.seq}镜:{it.reason}({it.duration_s}s)
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
 
       {synth?.status === "failed" && synth.error && (
         <div className="msg-err mt-2">合成失败:{synth.error}</div>

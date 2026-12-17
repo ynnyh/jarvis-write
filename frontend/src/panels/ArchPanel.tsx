@@ -1,7 +1,7 @@
 // 架构工作区:雪花四步产出,四块均可手动编辑,也可整体重生成
 // 对生成的架构不满意时,开「架构研讨」和 AI 聊清楚想法 → 蒸馏成额外要求 → 按此重新生成
 import { useEffect, useRef, useState } from "react";
-import { api, Architecture, Project, StyleProfile, Tendency, VoiceCapsule } from "../api";
+import { api, Architecture, DistilledStyleProfile, Project, StyleProfile, Tendency, VoiceCapsule } from "../api";
 import { pollJob, errMsg } from "../pollJob";
 import TendencySelector from "../components/TendencySelector";
 import CardsPanel from "./CardsPanel";
@@ -84,6 +84,8 @@ export default function ArchPanel({ project, arch, onChanged, hasContent, outlin
   const [extracting, setExtracting] = useState(false);
   const [capsules, setCapsules] = useState<VoiceCapsule[]>([]); // 名家/预设文风胶囊下拉选项
   const [voiceExtracting, setVoiceExtracting] = useState(false); // 从已认可章节提取范本中
+  const [distilling, setDistilling] = useState(false);
+  const [distilled, setDistilled] = useState<{ profile: DistilledStyleProfile; rendered: string } | null>(null);
   // 老书首次进本页:档案为空但有内容时自动提炼一次(只触发一次,避免反复跑)
   const autoExtractRef = useRef(false);
 
@@ -362,12 +364,57 @@ export default function ArchPanel({ project, arch, onChanged, hasContent, outlin
           )}
         </div>
         <div className="profile-field mt-3">
-          <label className="fl">文风范文</label>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
+            <label className="fl" style={{ margin: 0 }}>文风范文</label>
+            <span className="grow" />
+            <button
+              className="btn-sm"
+              disabled={distilling || (profile.voice_sample || "").trim().length < 100}
+              title={(profile.voice_sample || "").trim().length < 100 ? "至少贴入 100 字样文才能提炼" : "按句式/用词/修辞/节奏/距离/语调 6 维提炼仿写指令"}
+              onClick={async () => {
+                setDistilling(true);
+                try {
+                  const res = await api.distillStyle(profile.voice_sample || "");
+                  setDistilled(res);
+                  toast.ok("六维风格卡已提炼", `已识别风格「${res.profile.name}」`);
+                } catch (e) {
+                  toast.err("风格提炼失败", errMsg(e));
+                } finally {
+                  setDistilling(false);
+                }
+              }}
+            >
+              {distilling ? "提炼中…" : "提炼六维风格卡"}
+            </button>
+          </div>
           <textarea rows={6}
             placeholder="贴一段你欣赏的文字当范本(3000 字内,建议一两个完整场景),或用右上角「从已认可章节提取」自动填入…"
             value={profile.voice_sample}
             onChange={(e) => { setProfile({ ...profile, voice_sample: e.target.value }); setProfileDirty(true); }} />
           <div className="muted mt-1">{(profile.voice_sample || "").length}/3000 字,超出保存时自动截断</div>
+          {distilled && (
+            <div className="notice mt-2">
+              <div className="card-head mb-1">
+                <b>六维风格卡 · {distilled.profile.name}</b>
+                <span className="grow" />
+                <button
+                  className="btn-sm primary"
+                  onClick={() => {
+                    const merged = [profile.style?.trim(), distilled.rendered.trim()].filter(Boolean).join("\n");
+                    setProfile({ ...profile, style: merged });
+                    setProfileDirty(true);
+                    toast.ok("已写入上方「文风」字段", "记得点「保存档案」生效");
+                  }}
+                >
+                  写入写作风格
+                </button>
+                <button className="btn-sm" onClick={() => setDistilled(null)}>收起</button>
+              </div>
+              <div className="muted" style={{ whiteSpace: "pre-wrap", fontSize: 12 }}>
+                {distilled.rendered.trim()}
+              </div>
+            </div>
+          )}
         </div>
         {voiceExtracting && <div className="muted mt-2"><span className="spin" />正在从已认可章节提取范本…</div>}
       </div>

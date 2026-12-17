@@ -853,6 +853,17 @@ export interface TimelineItem {
   chapter: number; in_story_time: string | null; location: string | null;
   scene_continues: boolean; time_jump_hint: string;
 }
+export interface DistilledStyleProfile {
+  name: string;
+  sentence_rhythm: string;
+  vocabulary: string;
+  rhetoric: string;
+  pacing: string;
+  distance: string;
+  tone: string;
+  avoid: string[];
+}
+
 export interface PolishResult {
   polished: string; locked_facts: string[]; violations: Record<string, string>[];
   flavor_before: FlavorInfo; flavor_after: FlavorInfo;
@@ -1951,6 +1962,9 @@ export const api = {
   aiFlavor: (text: string) =>
     req<FlavorInfo & { hits?: Record<string, unknown>[]; total_chars?: number }>(
       "POST", "/api/polish/ai-flavor", { text }),
+  distillStyle: (sample: string) =>
+    req<{ profile: DistilledStyleProfile; rendered: string }>(
+      "POST", "/api/polish/distill-style", { sample }, LLM_TIMEOUT),
 
   // ---------- 写作手法卡(项目级手法库,启用即注入) ----------
   listCards: (pid: number) => req<WritingCard[]>("GET", `/api/projects/${pid}/cards`),

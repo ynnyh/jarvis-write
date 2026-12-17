@@ -19,6 +19,7 @@ export function RenderCard() {
   const [wfTalk, setWfTalk] = useState("");
   const [saving, setSaving] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [providers, setProviders] = useState<string[]>([]);
 
   useEffect(() => {
     void (async () => {
@@ -31,6 +32,8 @@ export function RenderCard() {
         setWfT2v(c.workflow_t2v);
         setWfTts(c.workflow_tts);
         setWfTalk(c.workflow_talk);
+        const p = await renderApi.listProviders().catch(() => ({ providers: [] }));
+        setProviders(p.providers || []);
       } catch { /* 未登录/网络差的静默失败:表单留空即可 */ }
       finally { setLoaded(true); }
     })();
@@ -115,6 +118,7 @@ export function RenderCard() {
           <p className="hint">
             工作流 ID 在 autodl.art「ComfyUI 工作流」页每个卡片上能看到;留空用默认。
             对白链两步只在项目「完整档」下生效(项目设置里切换)。
+            {providers.length > 0 && ` · 已注册扩展媒体后端:${providers.join(" / ")}`}
           </p>
           <div className="form-actions mt-2">
             <button className="primary" disabled={saving} onClick={save}>

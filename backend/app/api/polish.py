@@ -72,6 +72,28 @@ class FlavorRequest(BaseModel):
     text: str = Field(min_length=1)
 
 
+class DistillStyleRequest(BaseModel):
+    sample: str = Field(min_length=100, max_length=6000)
+
+
+@router.post("/api/polish/distill-style")
+async def distill_style_endpoint(req: DistillStyleRequest):
+    """样文六维风格蒸馏:输入 100-6000 字参考样文,提炼六维可执行仿写指令。"""
+    from app.engines.polish.style_distill import (
+        distill_style_from_sample,
+        render_distilled_style,
+    )
+
+    try:
+        profile = await distill_style_from_sample(req.sample)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "profile": profile,
+        "rendered": render_distilled_style(profile),
+    }
+
+
 def _chapter(db: Session, project_id: int, n: int) -> Chapter:
     ch = (
         db.query(Chapter)

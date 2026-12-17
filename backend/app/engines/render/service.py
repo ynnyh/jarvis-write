@@ -393,11 +393,22 @@ async def _run_synth_job(progress, spec: dict, task_id: int) -> dict:
     out_rel = f"render/synth/e{episode_id}-t{task_id}.mp4"
     out_abs = storage.upload_root() / "render" / "synth" / f"e{episode_id}-t{task_id}.mp4"
     bgm = synthesis.find_bgm(project_id, episode_id)
-    burn = bool((spec.get("params") or {}).get("burn_subtitles", True))
+    params = spec.get("params") or {}
+    burn = bool(params.get("burn_subtitles", True))
+    ken_burns = bool(params.get("ken_burns", False))
+    loudnorm = bool(params.get("loudnorm", False))
+    bgm_ducking = bool(params.get("bgm_ducking", False))
 
     def _run() -> Path:
         return synthesis.run_synthesis(
-            progress, plan, burn_subtitles=burn, bgm_path=bgm, out_path=out_abs,
+            progress,
+            plan,
+            burn_subtitles=burn,
+            bgm_path=bgm,
+            out_path=out_abs,
+            ken_burns=ken_burns,
+            loudnorm=loudnorm,
+            bgm_ducking=bgm_ducking,
         )
 
     note_bits = [f"可拼 {plan.clip_count} 格", f"静帧占位 {plan.still_count} 格"]

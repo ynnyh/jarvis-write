@@ -615,6 +615,45 @@ async def adopt_prev_frame(
 
 class SynthIn(BaseModel):
     burn_subtitles: bool = True
+    ken_burns: bool = False
+    loudnorm: bool = False
+    bgm_ducking: bool = False
+
+
+@router.get("/api/render/providers")
+async def get_render_providers(user=Depends(get_current_user)):
+    """返回已注册的扩展媒体供应商列表(火山即梦 / OpenAI 兼容网关 / 本地 ComfyUI 等)。"""
+    from app.engines.render.providers import list_media_providers
+
+    return {"providers": list_media_providers()}
+
+
+@router.get("/api/projects/{project_id}/drama/episodes/{episode_id}/batch-plan")
+async def get_episode_batch_plan(
+    project_id: int,
+    episode_id: int,
+    chain_last_frame: bool = True,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """整集批量渲染前预检确认单:清点已有跳过/可直出/缺首帧与预计总时长(零费用)。"""
+    from app.engines.render.batch_plan import plan_episode_batch
+
+    get_project_or_404(db, project_id)
+    ep = (
+        db.query(DramaEpisode)
+        .filter(DramaEpisode.id == episode_id, DramaEpisode.project_id == project_id)
+        .first()
+    )
+    if ep is None:
+        raise HTTPException(status_code=404, detail="这一集不存在。")
+    shots = (
+        db.query(DramaShot)
+        .filter(DramaShot.episode_id == episode_id)
+        .order_by(DramaShot.seq)
+        .all()
+    )
+    return plan_episode_batch(shots, chain_last_frame=chain_last_frame).to_dict()
 
 
 @router.post("/api/projects/{project_id}/drama/episodes/{episode_id}/synth")
@@ -669,6 +708,9 @@ async def submit_episode_synth(
         )
     params = {
         "burn_subtitles": body.burn_subtitles,
+        "ken_burns": body.ken_burns,
+        "loudnorm": body.loudnorm,
+        "bgm_ducking": body.bgm_ducking,
         "clips": plan.clip_count,
         "stills": plan.still_count,
         "skipped_seqs": plan.skipped_seqs,

@@ -70,10 +70,14 @@ async def export_episode(
         name = f"{base}-分镜.csv"
     elif format == "jianying":
         from app.engines.drama.jianying_export import build_jianying_draft_zip
+        from app.engines.render.synthesis import find_bgm
 
         if not shots:
             raise HTTPException(400, detail="先拆分镜:草稿的台词轨按分镜时间码排布。")
-        content = build_jianying_draft_zip(project.title, ep, shots)
+        bgm = find_bgm(project.id, ep.id)
+        content = build_jianying_draft_zip(
+            project.title, ep, shots, include_assets=True, bgm_path=bgm
+        )
         media = "application/zip"
         name = f"{base}-剪映草稿.zip"
         return Response(

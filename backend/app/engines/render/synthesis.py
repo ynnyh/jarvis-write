@@ -247,8 +247,17 @@ def build_command(
     return cmd
 
 
-def run_synthesis(progress, plan: SynthPlan, *, burn_subtitles: bool,
-                  bgm_path: Path | None, out_path: Path) -> Path:
+def run_synthesis(
+    progress,
+    plan: SynthPlan,
+    *,
+    burn_subtitles: bool,
+    bgm_path: Path | None,
+    out_path: Path,
+    ken_burns: bool = False,
+    loudnorm: bool = False,
+    bgm_ducking: bool = False,
+) -> Path:
     """跑一次整集合成(同步阻塞,调用方放线程池)。成功返回输出路径。"""
     if len(plan.items) == 0:
         raise SynthError("没有可合成的片段:先出几格草片(或挂静帧当占位)。")
@@ -260,8 +269,16 @@ def run_synthesis(progress, plan: SynthPlan, *, burn_subtitles: bool,
             burn_subtitles = False  # 全集无台词:别留一个空 srt 让 ffmpeg 报错
         else:
             (out_path.parent / srt_rel).write_text(srt, encoding="utf-8")
-    cmd = build_command(plan, burn_subtitles=burn_subtitles,
-                        bgm_path=bgm_path, out_path=out_path, srt_rel=srt_rel)
+    cmd = build_command(
+        plan,
+        burn_subtitles=burn_subtitles,
+        bgm_path=bgm_path,
+        out_path=out_path,
+        srt_rel=srt_rel,
+        ken_burns=ken_burns,
+        loudnorm=loudnorm,
+        bgm_ducking=bgm_ducking,
+    )
     logger.info("整集合成开始:%d 片段(视频 %d/静帧 %d),跳过 %s",
                 len(plan.items), plan.clip_count, plan.still_count, plan.skipped_seqs or "无")
     progress(f"ffmpeg 合成中(共 {plan.total_s:.0f} 秒成片,几分钟属正常)…")

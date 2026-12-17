@@ -55,6 +55,29 @@ export interface SubmitRenderResult {
   deduped: boolean; // true = 该单元已有任务在跑,复用旧 job(前端照常轮询即可)
 }
 
+export interface EpisodeBatchPlanItem {
+  seq: number;
+  action: "skip_done" | "need_still" | "ready_i2v" | "ready_talk" | string;
+  duration_s: number;
+  reason: string;
+}
+
+export interface EpisodeBatchPlan {
+  total_shots: number;
+  skip_done: number;
+  need_still: number;
+  ready_video: number;
+  estimated_video_s: number;
+  items: EpisodeBatchPlanItem[];
+}
+
+export interface EpisodeSynthOptions {
+  burn_subtitles: boolean;
+  ken_burns?: boolean;
+  loudnorm?: boolean;
+  bgm_ducking?: boolean;
+}
+
 /** 上一镜末帧候选(整集清单按 seq 给;seq 从 1 起,第 1 格天然没有)。 */
 export interface PrevFrameInfo {
   task_id: number;
@@ -64,6 +87,12 @@ export interface PrevFrameInfo {
 export const renderApi = {
   getConfig: () => req<RenderConfigOut>("GET", "/api/render/config"),
   saveConfig: (body: RenderConfigIn) => req<RenderConfigOut>("PUT", "/api/render/config", body),
+  listProviders: () => req<{ providers: string[] }>("GET", "/api/render/providers"),
+  episodeBatchPlan: (pid: number, eid: number, chainLastFrame = true) =>
+    req<EpisodeBatchPlan>(
+      "GET",
+      `/api/projects/${pid}/drama/episodes/${eid}/batch-plan?chain_last_frame=${chainLastFrame ? "true" : "false"}`,
+    ),
 
   // 漫剧:按「格」出片
   submitDramaShot: (pid: number, sid: number) =>
@@ -115,9 +144,17 @@ export const renderApi = {
   },
   deleteEpisodeBgm: (pid: number, eid: number) =>
     req<{ ok: boolean }>("DELETE", `/api/projects/${pid}/drama/episodes/${eid}/bgm`),
-  submitEpisodeSynth: (pid: number, eid: number, burnSubtitles: boolean) =>
-    req<SubmitRenderResult>(
-      "POST", `/api/projects/${pid}/drama/episodes/${eid}/synth`, { burn_subtitles: burnSubtitles }),
+  submitEpisodeSynth: (
+    pid: number,
+    eid: number,
+    opts: boolean | EpisodeSynthOptions,
+  ) => {
+    const body: EpisodeSynthOptions =
+      typeof opts === "boolean" ? { burn_subtitles: opts } : opts;
+    return req<SubmitRenderResult>(
+      "POST", `/api/projects/${pid}/drama/episodes/${eid}/synth`, body,
+    );
+  },
   episodeSynthStatus: (pid: number, eid: number) =>
     req<{ synth: RenderTaskOut | null }>("GET", `/api/projects/${pid}/drama/episodes/${eid}/synth`),
 };
