@@ -82,6 +82,21 @@ export interface DramaEndState {
   resolved?: string[];
   open_threads?: string[];
 }
+export interface DramaPunchDiagnosis {
+  score: number;
+  level: "hot" | "warm" | "flat" | "empty" | string;
+  metrics: {
+    line_count: number;
+    avg_line_chars: number;
+    long_lines?: number;
+    narration_ratio: number;
+    payoff_filled: number;
+    cold_open_ok?: boolean;
+    cliff_ok?: boolean;
+  };
+  issues: string[];
+}
+
 export interface DramaEpisode {
   id: number;
   ep_index: number;
@@ -338,10 +353,17 @@ export const dramaApi = {
   patchEpisode: (pid: number, eid: number, patch: { focus: string }) =>
     req<{ episode: DramaEpisode }>("PATCH", `/api/projects/${pid}/drama/episodes/${eid}`, patch),
   getEpisode: (pid: number, eid: number) =>
-    req<{ episode: DramaEpisode; shots: DramaShot[]; progress?: DramaShotProgress }>(
+    req<{
+      episode: DramaEpisode;
+      shots: DramaShot[];
+      progress?: DramaShotProgress;
+      punch_diagnosis?: DramaPunchDiagnosis;
+    }>(
       "GET", `/api/projects/${pid}/drama/episodes/${eid}`),
   writeScript: (pid: number, eid: number) =>
     req<{ job_id: string }>("POST", `/api/projects/${pid}/drama/episodes/${eid}/script`, undefined, LLM_TIMEOUT),
+  punchUpScript: (pid: number, eid: number) =>
+    req<{ job_id: string }>("POST", `/api/projects/${pid}/drama/episodes/${eid}/punch-up`, {}, LLM_TIMEOUT),
   // 剧本版本快照(§5.2):重写/手改前自动存一版,改坏了能退回去
   getEpisodeVersions: (pid: number, eid: number) =>
     req<{ versions: DramaEpisodeVersion[] }>(

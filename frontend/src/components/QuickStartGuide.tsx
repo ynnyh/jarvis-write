@@ -59,7 +59,7 @@ export default function QuickStartGuide({ hasProjects }: { hasProjects: boolean 
     try {
       const r = await api.seedDemoBook();
       toast.ok(r.created ? "已创建示范书" : "已打开示范书", `正在进入《${r.title}》`);
-      nav(`/projects/${r.project_id}/write`);
+      nav(`/project/${r.project_id}/write?ch=1`);
     } catch (e) {
       toast.err("示范书打开失败", errMsg(e));
     } finally {
@@ -121,7 +121,7 @@ export default function QuickStartGuide({ hasProjects }: { hasProjects: boolean 
           <div className="muted mb-2" style={{ fontSize: 12 }}>
             定稿章直接切集、拆分镜、批量渲染并导出成片或剪映实体草稿。
           </div>
-          <button className="btn-sm" onClick={() => nav("/drama")}>
+          <button className="btn-sm" onClick={() => nav("/original-drama")}>
             进入漫剧工坊 →
           </button>
         </div>

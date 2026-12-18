@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { DramaBoardResult, DramaEpisode, DramaEpisodeVersion, DramaProductionPack, DramaShot } from "../../dramaApi";
+import type { DramaBoardResult, DramaEpisode, DramaEpisodeVersion, DramaProductionPack, DramaPunchDiagnosis, DramaShot } from "../../dramaApi";
 import { DRAMA_STATUS_CN, dramaApi } from "../../dramaApi";
 import type { PrevFrameInfo } from "../../renderApi";
 import { renderApi } from "../../renderApi";
@@ -27,7 +27,8 @@ export function EpisodeDetail({ pid, eid, hasStyle, ratio, renderMode, onEpisode
   const [episode, setEpisode] = useState<DramaEpisode | null>(null);
   const [shots, setShots] = useState<DramaShot[]>([]);
   const [pack, setPack] = useState<DramaProductionPack | null>(null);
-  const [busy, setBusy] = useState(""); // script | board | prompts | pack | ""
+  const [punchDiag, setPunchDiag] = useState<DramaPunchDiagnosis | null>(null);
+  const [busy, setBusy] = useState(""); // script | punch | board | prompts | pack | ""
   const [stage, setStage] = useState("");
   const [err, setErr] = useState("");
   // 本集重点(作者改编意图)草稿:随集加载初始化,失焦且改动才落库——
@@ -46,6 +47,7 @@ export function EpisodeDetail({ pid, eid, hasStyle, ratio, renderMode, onEpisode
       ]);
       setEpisode(r.episode);
       setShots(r.shots);
+      setPunchDiag(r.punch_diagnosis ?? null);
       setPack(pk.pack);
     } catch (e) { setErr(errMsg(e)); }
     // 出过片的格才有末帧;拉取失败静默(接力是可选增强,别让它把分镜页搞红)
@@ -87,7 +89,7 @@ export function EpisodeDetail({ pid, eid, hasStyle, ratio, renderMode, onEpisode
     try { onEpisodesChanged((await dramaApi.getEpisodes(pid)).episodes); } catch { /* 列表刷新失败不阻塞 */ }
   }
 
-  async function act(kind: "script" | "board" | "prompts" | "pack", start: () => Promise<{ job_id: string }>, okTitle: string) {
+  async function act(kind: "script" | "punch" | "board" | "prompts" | "pack", start: () => Promise<{ job_id: string }>, okTitle: string) {
     setBusy(kind); setErr(""); setStage("");
     try {
       const r = await run<unknown>(start, { kind: `drama-${kind}-${eid}`, onStage: setStage });
@@ -138,6 +140,27 @@ export function EpisodeDetail({ pid, eid, hasStyle, ratio, renderMode, onEpisode
       </div>
       {err && <div className="msg-err">{err}</div>}
 
+      {hasScript && punchDiag && punchDiag.level !== "empty" && (
+        <div className={`notice mb-2 ${punchDiag.score < 70 ? "notice-warn" : ""}`}>
+          <div className="card-head mb-1">
+            <b>漫剧爆点密度体检：{punchDiag.score} 分</b>
+            <span className={`badge ${punchDiag.score >= 80 ? "ok" : punchDiag.score >= 60 ? "warn" : "err"}`}>
+              {punchDiag.score >= 80 ? "高能达标" : punchDiag.score >= 60 ? "可再加压" : "偏小说慢热"}
+            </span>
+            <span className="muted">
+              均句 {punchDiag.metrics.avg_line_chars} 字 · 旁白 {Math.round(punchDiag.metrics.narration_ratio * 100)}% · 爆点地图 {punchDiag.metrics.payoff_filled}/4
+            </span>
+          </div>
+          {punchDiag.issues.length > 0 ? (
+            <div className="muted" style={{ fontSize: 12 }}>
+              {punchDiag.issues.map((it, i) => <div key={i}>• {it}</div>)}
+            </div>
+          ) : (
+            <div className="muted" style={{ fontSize: 12 }}>前 3 秒冷开场、短句节奏、爽点密度与断崖卡点均达标，可直接拆分镜。</div>
+          )}
+        </div>
+      )}
+
       {/* 本集重点(改编意图):失焦保存;写/重写剧本时高优先级注入 */}
       <div className="field mb-2">
         <label className="fl" htmlFor="ep-focus">本集重点(可选,写剧本时优先遵循)</label>
@@ -153,6 +176,16 @@ export function EpisodeDetail({ pid, eid, hasStyle, ratio, renderMode, onEpisode
           onClick={() => act("script", () => dramaApi.writeScript(pid, eid), "剧本已生成")}>
           {hasScript ? "重写剧本" : "④-1 写剧本"}
         </button>
+        {hasScript && (
+          <button
+            className={punchDiag && punchDiag.score < 80 ? "primary" : "btn-sm"}
+            disabled={!!busy}
+            title="专门针对小说慢热改编：砍水戏、前置3秒冷开场、压短台词、强化中段反转与断崖卡点（旧版自动存快照）"
+            onClick={() => act("punch", () => dramaApi.punchUpScript(pid, eid), "爆点加压完成（旧版已存历史快照）")}
+          >
+            {busy === "punch" ? "加压中…" : "⚡ 爆点加压"}
+          </button>
+        )}
         <button className="primary" disabled={!!busy || !hasScript}
           title={hasScript ? "把台词摊成一格格可画的画面(会覆盖旧分镜)" : "先写剧本"}
           onClick={() => act("board", () => dramaApi.storyboard(pid, eid), "分镜已生成(旧分镜已覆盖)")}>

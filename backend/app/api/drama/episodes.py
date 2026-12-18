@@ -96,6 +96,8 @@ async def plan(project_id: int, body: PlanIn, db: Session = Depends(get_db)):
 
 @router.get("/episodes/{episode_id}")
 async def get_episode(project_id: int, episode_id: int, db: Session = Depends(get_db)):
+    from app.engines.drama.punch_up import diagnose_episode_punch
+
     ep = _get_episode(db, project_id, episode_id)
     shots = (
         db.query(DramaShot)
@@ -108,7 +110,35 @@ async def get_episode(project_id: int, episode_id: int, db: Session = Depends(ge
         "shots": shots_payload(db, project_id, shots),
         # 施工进度(静帧/视频各做完几格):一集几十格,进度得能一眼看见
         "progress": shot_progress(shots),
+        # 零 LLM 漫剧爆点密度体检(前 3 秒冷开场 / 台词短促度 / 爽点地图 / 断崖卡点)
+        "punch_diagnosis": diagnose_episode_punch(ep.script, ep.duration_target_s),
     }
+
+
+@router.post("/episodes/{episode_id}/punch-up")
+async def punch_up_episode(
+    project_id: int, episode_id: int, db: Session = Depends(get_db)
+):
+    """漫剧一键「爆点加压」:砍小说慢热铺垫、前置 3 秒冷开场、压短台词、强化反转与断崖卡点。"""
+    from app.engines.drama.punch_up import punch_up_episode_script
+
+    get_project_or_404(db, project_id)
+    ep = _get_episode(db, project_id, episode_id)
+    if not (isinstance(ep.script, dict) and (ep.script.get("lines") or ep.script.get("scenes"))):
+        raise HTTPException(status_code=400, detail="这一集还没有剧本，请先生成剧本再做爆点加压。")
+    kind = f"drama-punch-{episode_id}"
+    if (existing := _episode_job(kind)):
+        return existing
+
+    async def work(progress):
+        from app.db.session import SessionLocal
+
+        with SessionLocal() as session:
+            proj = session.get(Project, project_id)
+            ep_row = session.get(DramaEpisode, episode_id)
+            return await punch_up_episode_script(session, proj, ep_row, progress)
+
+    return {"job_id": spawn_job(kind, work)}
 
 
 class EpisodeFocusIn(BaseModel):

@@ -215,6 +215,29 @@ const ideas = [
       </div>
     </section>
 
+    <!-- 30 秒真机实录演示 -->
+    <section id="demo-video" class="band" style="padding-top: 32px; padding-bottom: 16px;">
+      <div class="lw-shell">
+        <p class="kicker accent" data-reveal>真机实录</p>
+        <h2 class="band-title" data-reveal>30 秒看完：免 Key 示范书 → 圣经防吃书 → 漫剧爆点体检。</h2>
+        <figure class="shot-frame" data-reveal style="max-width: 980px; margin: 24px auto 0;">
+          <figcaption class="shot-bar" aria-hidden="true">
+            <i></i><i></i><i></i>
+            <span>藏山 v0.68 实机录屏 · 从零上手到漫剧改编</span>
+          </figcaption>
+          <video
+            :src="withBase('/demo-v068.mp4')"
+            controls
+            autoplay
+            muted
+            loop
+            playsinline
+            style="width: 100%; display: block; background: #181c20;"
+          />
+        </figure>
+      </div>
+    </section>
+
     <!-- 3 步上手 -->
     <section id="quickstart" class="band" style="padding-bottom: 0;">
       <div class="lw-shell">

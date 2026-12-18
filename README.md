@@ -14,9 +14,9 @@
 > 能看是底线——百万字不崩人设、不丢伏笔、不自相矛盾；爱看是及格——章章有钩子、大纲随时改得动；好看是追求——文字有质感、读不出 AI 腔。详见[项目愿景](docs/00-overview.md)。
 
 <p align="center">
-  <img src="docs/assets/screenshots/01-workbench.png" alt="写作工作台" width="820">
+  <img src="docs/assets/screenshots/demo-tour.gif" alt="藏山 v0.68 实机演示：免 Key 示范书、故事圣经、漫剧爆点体检" width="840">
 </p>
-<p align="center"><i>写作工作台:左侧全局工坊导航,书内按「开书 / 写作 / 全书」三区推进;写作区即「正文即界面」——本章正文为主场,章首交稿单与本章蓝图一键展开,右栏 AI 窄栏常驻(随便问 / 整章不满意),改动一律 diff 逐条验收</i></p>
+<p align="center"><i>实机演示：点「免 Key 看示范书」30 秒逛完正文即界面、时序故事圣经、人物关系图与漫剧爆点密度体检（高清 MP4 见官网 <a href="https://ynnyh.github.io/jarvis-write/#demo-video">ynnyh.github.io/jarvis-write</a>）</i></p>
 
 <details>
 <summary>📸 更多截图（桌面版 / 移动端）</summary>
