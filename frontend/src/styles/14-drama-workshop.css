@@ -24,10 +24,32 @@
 .episode-idea-card p b { color: var(--text); }
 .episode-idea-card button { margin-top: 4px; }
 
-/* 集列表行:可点选,选中态高亮 */
-.ep-row { cursor: pointer; transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s; }
-.ep-row:hover { border-color: var(--brand); box-shadow: var(--shadow-sm); transform: translateY(-1px); }
-.ep-row.ep-on { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand) inset; }
+/* 集列表行:可点选,选中态高亮(补足内边距、圆角与间距,避免与 .sub-summary 合用时文字紧挨边框) */
+.ep-row,
+.sub-summary.ep-row {
+  cursor: pointer;
+  padding: 12px 14px;
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  transition: border-color 0.15s, background 0.15s, box-shadow 0.15s, transform 0.15s;
+}
+.sub-summary.ep-row:first-of-type {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.ep-row:hover {
+  border-color: var(--brand);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-sm);
+  transform: translateY(-1px);
+}
+.ep-row.ep-on {
+  border-color: var(--brand);
+  background: var(--brand-weak);
+  box-shadow: 0 0 0 1px var(--brand) inset;
+}
 /* 单集动作条:按钮组不换行错乱 */
 .ep-actions { flex-wrap: wrap; gap: 8px; }
 /* 剧本行:说话人加粗 + 画面提示弱化 */
@@ -51,9 +73,9 @@
   background: var(--bg, var(--surface)); padding: 6px 0;
 }
 .wb-steps::-webkit-scrollbar { display: none; }
-.wb-cols { display: grid; grid-template-columns: 1fr; gap: 14px; align-items: start; }
-.wb-rail { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-.wb-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.wb-cols { display: grid; grid-template-columns: 1fr; gap: 18px; align-items: start; }
+.wb-rail { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.wb-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 /* 桌面:侧栏 348px 常驻可滚动,主区自适应;窄屏自动回落单列(顺序天然正确:资产→切集→流水线→预告片) */
 @media (min-width: 901px) {
   .wb-cols { grid-template-columns: 348px minmax(0, 1fr); }
@@ -61,12 +83,12 @@
   .wb-rail {
     position: sticky; top: 48px;
     max-height: calc(100vh - 64px); overflow-y: auto;
-    padding-right: 4px;
+    padding-right: 8px;
   }
 }
 /* 侧栏内的卡片收紧一点(信息密度高于主区) */
 .wb-rail .card { margin: 0; }
-.wb-rail textarea { font-size: var(--fs-sm); }
+.wb-rail textarea { font-size: var(--fs-sm); min-height: 76px; max-height: 45vh; }
 /* 侧栏只有 348px:表单骨架在这里必须收成单列,两列会把 select 挤成 160px */
 .wb-rail .form-grid { grid-template-columns: 1fr; gap: var(--sp-3); max-width: none; }
 
@@ -77,7 +99,7 @@
   flex: 1 0 100%; min-width: 0; line-height: 1.35;
 }
 .wb-rail .card > .card-head > h3 .muted {
-  display: block; font-size: var(--fs-xs); font-weight: 400; margin-top: 2px;
+  display: block; font-size: var(--fs-xs); font-weight: 400; margin: 2px 0 0;
 }
 .wb-rail .card > .card-head > button {
   flex: 1 1 calc(50% - 5px); min-width: 0;
@@ -259,29 +281,29 @@
 
 /* 爽点地图:结构化节奏卡格(旧金左线 + 长句自然换行,替代原挤压的胶囊 chip) */
 .payoff-map {
-  padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md);
+  padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-md);
   background: var(--surface);
 }
 .payoff-map-head {
-  display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px;
+  display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px;
   font-size: var(--fs-xs);
 }
 .payoff-grid {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 8px;
+  gap: 10px;
 }
 .payoff-item {
-  display: flex; flex-direction: column; gap: 3px;
-  padding: 8px 10px; border-radius: var(--r-sm);
+  display: flex; flex-direction: column; gap: 4px;
+  padding: 10px 12px; border-radius: var(--r-sm);
   background: var(--surface-2); border-left: 3px solid var(--gold);
 }
 .payoff-k { font-size: var(--fs-xs); font-weight: 700; color: var(--brand); }
-.payoff-v { font-size: var(--fs-xs); color: var(--text-2); line-height: 1.6; }
+.payoff-v { font-size: var(--fs-xs); color: var(--text-2); line-height: 1.65; }
 
 /* 短视频工坊高级创作选项折叠区(首屏聚焦命题+画风+提交) */
 .clip-advanced {
   border: 1px dashed var(--line-strong); border-radius: var(--r-md);
-  padding: 8px 12px; background: var(--surface-2);
+  padding: 12px 14px; background: var(--surface-2);
 }
 .clip-advanced-sum {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;

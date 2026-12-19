@@ -61,7 +61,8 @@ export function RenderCard() {
   return (
     <div className="card">
       <div className="card-head">
-        <h2>出片引擎<span className="muted">文+图 → 视频(autodl.art ComfyUI 工作流)</span></h2>
+        <h2>出片引擎</h2>
+        <span className="muted">文+图 → 视频（autodl.art ComfyUI 工作流）</span>
         {cfg && <span className="badge">{cfg.configured ? "已配置" : "未配置"}</span>}
       </div>
       <p className="card-desc">

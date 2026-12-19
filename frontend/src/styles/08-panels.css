@@ -22,11 +22,11 @@
   font-size: var(--fs-sm); line-height: 1; padding: 0 2px; border-radius: 3px;
 }
 .sub-tag-x:hover { color: var(--err); background: var(--err-weak); }
-.sub-summary { padding: 10px 0; border-top: 1px dashed var(--line); }
+.sub-summary { padding: 14px 0; border-top: 1px dashed var(--line); }
 .sub-summary:first-of-type { border-top: none; padding-top: 0; }
 .sub-summary textarea { width: 100%; }
 /* 封面/主题曲卡:每个字段(提示词/歌词等)一块,顶部标签+复制,下方文本框 */
-.media-field { padding: 10px 0; border-top: 1px dashed var(--line); }
+.media-field { padding: 14px 0; border-top: 1px dashed var(--line); }
 .media-field:first-of-type { border-top: none; padding-top: 0; }
 .media-field textarea,
 .media-field input { width: 100%; }
@@ -38,9 +38,21 @@
 .content-head-meta { color: var(--text-2); font-size: var(--fs-sm); white-space: nowrap; }
 .content-head-actions { display: flex; align-items: center; gap: var(--sp-2); }
 .content-head-actions button + button { margin-left: 0; }
-.guard-toggle { display: flex; align-items: flex-start; gap: var(--sp-2); cursor: pointer; }
-.guard-toggle input { margin-top: 3px; }
-.guard-toggle span { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-sm); }
+.guard-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+  margin-top: var(--sp-2);
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  transition: border-color 0.15s, background 0.15s;
+}
+.guard-toggle:hover { border-color: var(--brand-line); }
+.guard-toggle input { margin-top: 2px; }
+.guard-toggle span { display: flex; flex-direction: column; gap: 3px; font-size: var(--fs-sm); line-height: 1.5; }
 .guard-toggle .hint { font-weight: 400; }
 .review-config { display: flex; align-items: center; gap: var(--sp-3); font-size: var(--fs-sm); }
 .review-config select { width: auto; max-width: min(180px, 100%); flex: 0 1 180px; margin-left: 2px; }

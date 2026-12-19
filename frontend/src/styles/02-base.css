@@ -17,6 +17,8 @@ body {
 h1 { font-size: var(--fs-xl); margin: 0 0 8px; letter-spacing: -0.01em; }
 h2 { font-size: var(--fs-lg); margin: 0 0 10px; }
 h3 { font-size: var(--fs-md); margin: 0 0 8px; }
+/* 标题内嵌副标题(如 <h3>新建漫剧<span class="muted">流程说明</span></h3>)自动留出间距，避免紧贴 */
+h1 > .muted, h2 > .muted, h3 > .muted { margin-left: var(--sp-2); font-weight: 400; }
 
 a { color: var(--brand); text-decoration: none; }
 a:hover { text-decoration: underline; }
@@ -40,10 +42,13 @@ a:focus-visible,
 .mt-2 { margin-top: var(--sp-2); }
 .mt-3 { margin-top: var(--sp-3); }
 .mt-4 { margin-top: var(--sp-4); }
+.mb-0 { margin-bottom: 0; }
+.mb-1 { margin-bottom: var(--sp-1); }
 .mb-2 { margin-bottom: var(--sp-2); }
 /* 整段文本(解说稿/配音稿)要保留换行:别再逐处写 style={{whiteSpace:"pre-wrap"}} */
 .pre-wrap { white-space: pre-wrap; }
 .mb-3 { margin-bottom: var(--sp-3); }
+.mb-4 { margin-bottom: var(--sp-4); }
 .muted { color: var(--text-2); font-size: var(--fs-sm); }
 .meta-line { color: var(--text-2); font-size: var(--fs-xs); margin-top: var(--sp-1); }
 .hint { font-weight: 400; color: var(--text-3); font-size: var(--fs-xs); }
@@ -181,12 +186,21 @@ select {
   color: var(--text);
   font-family: inherit;
   font-size: var(--fs-md);
-  padding: 0 var(--sp-3);
+  padding: 0 14px;
   outline: none;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 
-textarea { height: auto; padding: 10px var(--sp-3); line-height: 1.7; resize: vertical; }
+textarea {
+  height: auto;
+  min-height: 84px;
+  max-height: 60vh;
+  padding: 12px 14px;
+  line-height: 1.75;
+  overflow-y: auto;
+  resize: vertical;
+  field-sizing: content;
+}
 
 input:hover:not(:focus), textarea:hover:not(:focus), select:hover:not(:focus) {
   border-color: var(--line-strong);
@@ -289,7 +303,9 @@ select {
 }
 .form-grid .field-full { grid-column: 1 / -1; }
 
-.field { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.field + .field { margin-top: var(--sp-3); }
+.form-grid .field + .field { margin-top: 0; }
 .field > .fl { margin: 0; }                 /* 复用全站字段标签,去掉它自带的上边距 */
 .field > .fl .hint { margin-left: var(--sp-1); }  /* 标签后缀说明,不加粗 */
 .field-note { margin: 0; color: var(--text-3); font-size: var(--fs-xs); line-height: 1.6; }
@@ -306,38 +322,39 @@ select {
 }
 
 /* ---------- 卡片 / 版面 ---------- */
-.wrap { max-width: min(1240px, 100%); margin: 0 auto; padding: var(--sp-6) var(--sp-5) 80px; box-sizing: border-box; }
+.wrap { max-width: min(1240px, 100%); margin: 0 auto; padding: var(--sp-6) 28px 80px; box-sizing: border-box; }
 
 .card {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
-  padding: var(--sp-5) 22px;
-  margin-bottom: var(--sp-4);
+  padding: 22px 24px;
+  margin-bottom: var(--sp-5);
   box-shadow: var(--shadow-sm);
 }
-.card-compact { padding: var(--sp-3) 14px; }
+.card-compact { padding: 14px 16px; }
 .card-ok { background: var(--ok-weak); border-color: var(--ok-line); }
 .card-warn { background: var(--warn-weak); border-color: var(--warn-line); }
 .card-info { background: var(--brand-weak); border-color: var(--brand-line); }
 
-.card-desc { color: var(--text-2); font-size: var(--fs-sm); line-height: 1.7; margin: 0 0 10px; }
+.card-desc { color: var(--text-2); font-size: var(--fs-sm); line-height: 1.7; margin: 4px 0 14px; }
 
-.card-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.card-head { display: flex; align-items: center; gap: 10px 12px; flex-wrap: wrap; }
 .card-head h2, .card-head h3 { margin: 0; }
 .card-head button + button { margin-left: 0; }
 
-.page-head { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: 18px; }
+.page-head { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: 20px; }
 .page-head h1 { flex: 1; margin: 0; }
 
 /* ---------- 提示条 / 行内消息 ---------- */
 .notice {
   margin-top: var(--sp-3);
-  padding: 10px 14px;
+  padding: 14px 16px;
   border-radius: var(--r-md);
-  border: 1px solid;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
   font-size: var(--fs-sm);
-  line-height: 1.6;
+  line-height: 1.65;
 }
 .notice-err { background: var(--err-weak); border-color: var(--err-line); color: var(--err); }
 .notice-warn { background: var(--warn-weak); border-color: var(--warn-line); color: var(--warn); }
@@ -346,8 +363,8 @@ select {
 /* 表格里需要提请注意的一行(如:视频段超过站点单次时长上限,要分两次生成) */
 .tbl tr.row-warn > td { background: var(--warn-weak); }
 
-.msg-ok { color: var(--ok); font-size: var(--fs-sm); }
-.msg-err { color: var(--err); font-size: var(--fs-sm); white-space: pre-wrap; }
+.msg-ok { color: var(--ok); font-size: var(--fs-sm); margin: var(--sp-2) 0; line-height: 1.6; }
+.msg-err { color: var(--err); font-size: var(--fs-sm); white-space: pre-wrap; margin: var(--sp-2) 0; line-height: 1.6; }
 
 /* 全局引导横幅(未配置模型时,顶栏下方常驻) */
 .llm-banner {

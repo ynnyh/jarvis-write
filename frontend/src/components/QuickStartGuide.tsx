@@ -80,50 +80,56 @@ export default function QuickStartGuide({ hasProjects }: { hasProjects: boolean 
           不再显示
         </button>
       </div>
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-          gap: 12,
-        }}
-      >
-        <div className="notice" style={{ margin: 0 }}>
-          <div className="mb-1">
-            <b>① 填一个 AI 模型 Key</b>{" "}
-            {llmReady === true && <span className="badge ok">已就绪</span>}
-            {llmReady === false && <span className="badge warn">待配置</span>}
+      <div className="quickstart-grid">
+        <div className="notice quickstart-card">
+          <div>
+            <div className="quickstart-card-title">
+              <b>① 填一个 AI 模型 Key</b>
+              {llmReady === true && <span className="badge ok">已就绪</span>}
+              {llmReady === false && <span className="badge warn">待配置</span>}
+            </div>
+            <div className="quickstart-card-desc">
+              DeepSeek / Claude / OpenAI 兼容中转站任选一家，填完即可开工。
+            </div>
           </div>
-          <div className="muted mb-2" style={{ fontSize: 12 }}>
-            DeepSeek / Claude / OpenAI 兼容中转站任选一家，填完即可开工。
+          <div className="quickstart-card-foot">
+            <button className="btn-sm" onClick={() => nav("/settings")}>
+              {llmReady ? "查看模型设置" : "去配模型 →"}
+            </button>
           </div>
-          <button className="btn-sm" onClick={() => nav("/settings")}>
-            {llmReady ? "查看模型设置" : "去配模型 →"}
-          </button>
         </div>
 
-        <div className="notice" style={{ margin: 0 }}>
-          <div className="mb-1">
-            <b>② 一句话开书并生成首章</b>{" "}
-            {hasProjects && <span className="badge ok">已有作品</span>}
+        <div className="notice quickstart-card">
+          <div>
+            <div className="quickstart-card-title">
+              <b>② 一句话开书并生成首章</b>
+              {hasProjects && <span className="badge ok">已有作品</span>}
+            </div>
+            <div className="quickstart-card-desc">
+              输入脑洞或导入旧书，系统自动搭架构、人物卡与防吃书圣经。
+            </div>
           </div>
-          <div className="muted mb-2" style={{ fontSize: 12 }}>
-            输入脑洞或导入旧书，系统自动搭架构、人物卡与防吃书圣经。
+          <div className="quickstart-card-foot">
+            <button className="btn-sm primary" onClick={() => nav("/new")}>
+              立即新建小说 →
+            </button>
           </div>
-          <button className="btn-sm primary" onClick={() => nav("/new")}>
-            立即新建小说 →
-          </button>
         </div>
 
-        <div className="notice" style={{ margin: 0 }}>
-          <div className="mb-1">
-            <b>③ 一键转漫剧 / 短视频</b>
+        <div className="notice quickstart-card">
+          <div>
+            <div className="quickstart-card-title">
+              <b>③ 一键转漫剧 / 短视频</b>
+            </div>
+            <div className="quickstart-card-desc">
+              定稿章直接切集、拆分镜、批量渲染并导出成片或剪映实体草稿。
+            </div>
           </div>
-          <div className="muted mb-2" style={{ fontSize: 12 }}>
-            定稿章直接切集、拆分镜、批量渲染并导出成片或剪映实体草稿。
+          <div className="quickstart-card-foot">
+            <button className="btn-sm" onClick={() => nav("/original-drama")}>
+              进入漫剧工坊 →
+            </button>
           </div>
-          <button className="btn-sm" onClick={() => nav("/original-drama")}>
-            进入漫剧工坊 →
-          </button>
         </div>
       </div>
     </div>

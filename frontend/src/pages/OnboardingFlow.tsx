@@ -196,7 +196,10 @@ export default function OnboardingFlow() {
                           void submitSpark();
                         }
                       }} />
-                    <div className="actions mt-2">
+                    <div className="field-note mt-1">
+                      输入框会随内容自动变高 · 按 Enter 快速继续，Shift + Enter 换行
+                    </div>
+                    <div className="actions mt-3">
                       {project.mode === "drama" ? (
                         <button className="primary" onClick={() => void pickSkinGo(pickedSkin || null)}>
                           {pickedSkin ? `按「${pickedSkin}」走 →` : "🎲 让 AI 按货架出三套爽文方向 →"}

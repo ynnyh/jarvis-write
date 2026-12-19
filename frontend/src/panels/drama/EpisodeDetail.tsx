@@ -141,8 +141,8 @@ export function EpisodeDetail({ pid, eid, hasStyle, ratio, renderMode, onEpisode
       {err && <div className="msg-err">{err}</div>}
 
       {hasScript && punchDiag && punchDiag.level !== "empty" && (
-        <div className={`notice mb-2 ${punchDiag.score < 70 ? "notice-warn" : ""}`}>
-          <div className="card-head mb-1">
+        <div className={`notice mb-3 ${punchDiag.score < 70 ? "notice-warn" : ""}`}>
+          <div className="card-head mb-2">
             <b>漫剧爆点密度体检：{punchDiag.score} 分</b>
             <span className={`badge ${punchDiag.score >= 80 ? "ok" : punchDiag.score >= 60 ? "warn" : "err"}`}>
               {punchDiag.score >= 80 ? "高能达标" : punchDiag.score >= 60 ? "可再加压" : "偏小说慢热"}
@@ -152,7 +152,7 @@ export function EpisodeDetail({ pid, eid, hasStyle, ratio, renderMode, onEpisode
             </span>
           </div>
           {punchDiag.issues.length > 0 ? (
-            <div className="muted" style={{ fontSize: 12 }}>
+            <div className="muted" style={{ fontSize: 12, display: "flex", flexDirection: "column", gap: 4 }}>
               {punchDiag.issues.map((it, i) => <div key={i}>• {it}</div>)}
             </div>
           ) : (
@@ -162,10 +162,10 @@ export function EpisodeDetail({ pid, eid, hasStyle, ratio, renderMode, onEpisode
       )}
 
       {/* 本集重点(改编意图):失焦保存;写/重写剧本时高优先级注入 */}
-      <div className="field mb-2">
-        <label className="fl" htmlFor="ep-focus">本集重点(可选,写剧本时优先遵循)</label>
-        <input id="ep-focus" type="text" maxLength={200} value={focusDraft}
-          placeholder="如:重点拍那场对峙;雨夜追逐要占半集"
+      <div className="field mb-3">
+        <label className="fl" htmlFor="ep-focus">本集重点(可选，写剧本时优先遵循，输入会自动增高)</label>
+        <textarea id="ep-focus" rows={2} maxLength={400} value={focusDraft}
+          placeholder="如：重点拍那场对峙；雨夜追逐要占半集；结尾卡在反派亮出底牌那一刻"
           onChange={(e) => setFocusDraft(e.target.value)}
           onBlur={() => { void saveFocus(); }} />
       </div>

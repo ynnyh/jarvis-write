@@ -83,8 +83,12 @@ export function ProvidersCard() {
     <div className="card">
       <div className="card-head">
         <h2>模型设置</h2>
+        <span className="grow" />
         {!adding && (
-          <button className="btn-sm" onClick={() => { setAdding(true); setEditingId(null); }}>
+          <button
+            className={list.length === 0 ? "btn-sm primary" : "btn-sm"}
+            onClick={() => { setAdding(true); setEditingId(null); }}
+          >
             + 添加配置
           </button>
         )}

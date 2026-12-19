@@ -392,8 +392,15 @@
   padding-top: 12px;
   border-top: 1px solid var(--line);
 }
-.rd-input { margin-top: 12px; }
-.rd-input textarea { width: 100%; resize: vertical; }
+.rd-input { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.rd-input textarea {
+  width: 100%;
+  min-height: 56px;
+  max-height: 220px;
+  padding: 10px 12px;
+  line-height: 1.65;
+  resize: vertical;
+}
 
 /* 架构研讨:对话流(复用 rd-*)+ AI 整理出的调整要求块 */
 .arch-discuss { display: flex; flex-direction: column; }
@@ -419,7 +426,7 @@
 }
 
 @media (max-width: 900px) {
-  .wrap { padding: 14px 12px 64px; }
+  .wrap { padding: 16px 14px 72px; }
 
   /* 分步导航:左栏 → 顶部横向滑动条 */
   .workbench { flex-direction: column; gap: 12px; }
@@ -454,8 +461,8 @@
   :root { --ctl-h: 44px; --ctl-h-sm: 36px; }
 
   h1 { font-size: 18px; }
-  .card { padding: 16px; }
-  .card-compact { padding: 12px; }
+  .card { padding: 18px 16px; }
+  .card-compact { padding: 14px; }
 
   /* iOS 输入框聚焦自动放大:字号 ≥16px 可避免 */
   input[type="text"],

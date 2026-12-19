@@ -50,14 +50,14 @@
   border: 1px solid var(--line-strong);
   border-radius: var(--r-lg);
   box-shadow: var(--shadow-lg);
-  padding: 10px 12px;
+  padding: 12px 14px;
 }
-.prose-bubble-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.prose-bubble-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 .prose-bubble input { width: 100%; }
 /* 手改:盖在选中段原位的自适应高度编辑框(仅该段,不再是整章 textarea) */
 .prose-edit-area {
   width: 100%;
-  min-height: 72px;
+  min-height: 96px;
   line-height: 1.9;
   font-size: 15px;
   font-family: var(--font-serif);
@@ -204,7 +204,7 @@
    ========================================================================== */
 
 /* 正文列 + AI 窄栏横向排布(移动端 AiDock 为 fixed 元素,flex 不影响) */
-.write-body { display: flex; gap: 18px; align-items: flex-start; }
+.write-body { display: flex; gap: 20px; align-items: flex-start; }
 .write-body .write-main { flex: 1; min-width: 0; }
 
 /* 桌面展开:右侧 320px sticky 窄栏,对话流撑满剩余高度 */
@@ -213,12 +213,13 @@
   position: sticky; top: 12px;
   max-height: calc(100vh - 24px);
   display: flex; flex-direction: column;
+  gap: 6px;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
-  padding: 10px 12px;
+  padding: 14px 16px;
 }
-.ai-dock-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.ai-dock-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .ai-dock-head .chips { margin-bottom: 0; }
 .ai-dock-ctx { margin-bottom: 6px; }
 .ai-dock .ai-dock-log, .ai-dock-sheet .ai-dock-log { flex: 1 1 auto; min-height: 140px; max-height: none; }

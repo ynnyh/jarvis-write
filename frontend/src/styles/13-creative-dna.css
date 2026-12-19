@@ -58,7 +58,7 @@
 /* 参考分析先给普通用户看结论,维度选择收进高级设置 */
 .creative-reference-head { margin-bottom: 4px; }
 .creative-reference-head h3 { line-height: 1.4; }
-.creative-reference-head h3 .muted { display: block; margin-top: 2px; }
+.creative-reference-head h3 .muted { display: block; margin: 2px 0 0; }
 .creative-readback {
   margin: 10px 0 12px; padding: 12px 14px;
   border: 1px solid var(--brand-line); border-radius: var(--r-md);

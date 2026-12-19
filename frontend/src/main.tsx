@@ -6,6 +6,7 @@ import App from "./App";
 import ProjectsPage from "./pages/ProjectsPage";
 import "./styles.css";
 import { initTheme } from "./theme";
+import { installGlobalAutoGrowTextarea } from "./utils/autoGrowTextarea";
 
 // 路由按需加载:首屏只需要「我的小说」列表,而 ProjectPage(正文编辑器 + 全书面板 + 漫剧工坊)
 // 是整个包里最重的一块,写小说的人也未必当天就进宣传片/短片工坊。
@@ -28,6 +29,8 @@ import SharePage from "./pages/SharePage";
 
 // 外观:应用 light/dark/auto 偏好,auto 下挂系统主题监听(首屏脚本见 index.html)
 initTheme();
+// 全站多行输入框随内容自动增高，避免长文案被 2~3 行窄框截断
+installGlobalAutoGrowTextarea();
 
 // 数据层:窗口聚焦不自动重拉(LLM 数据不易变),错误只重试一次
 const queryClient = new QueryClient({

@@ -285,6 +285,7 @@ export default function App() {
               >
                 就地配置(约 2 分钟)
               </button>
+              <span aria-hidden="true" style={{ margin: "0 6px", opacity: 0.45 }}>·</span>
               <Link to="/settings" className="llm-banner-link">高级选项 →</Link>
             </div>
           )}

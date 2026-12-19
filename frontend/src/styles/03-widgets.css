@@ -38,6 +38,10 @@
 .badge.ok { background: var(--ok-weak); color: var(--ok); }
 .badge.warn { background: var(--warn-weak); color: var(--warn); }
 .badge.err { background: var(--err-weak); color: var(--err); }
+/* flex 行已有 gap 时取消 badge 左侧叠加外边距，避免换行后首颗 badge 歪斜 */
+.card-head > .badge,
+.quickstart-card-title > .badge,
+.proj-title > .badge { margin-left: 0; }
 /* 中性元数据徽章(时长/画风等「非状态」标签):让眼睛只跟着「状态」那颗彩色走 */
 .badge.mute { background: var(--surface-2); color: var(--text-2); }
 
