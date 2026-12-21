@@ -193,7 +193,7 @@ const ideas = [
             <a v-if="demoReady" class="btn line lg" :href="DEMO.url" target="_blank" rel="noopener">在线试读样章 →</a>
             <a class="btn quiet lg" :href="REPO_URL" target="_blank" rel="noopener">GitHub</a>
           </div>
-          <p class="hero-meta">Apache-2.0 开源 · v0.66 · 2200+ 项自动化测试 · 桌面版单机免登录 / Docker 多用户自部署</p>
+          <p class="hero-meta">Apache-2.0 开源 · v0.69 · 2200+ 项自动化测试 · 桌面版单机免登录 / Docker 多用户自部署</p>
         </div>
         <div class="hero-visual" data-reveal>
           <figure class="shot-frame">
