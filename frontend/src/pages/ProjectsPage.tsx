@@ -46,6 +46,8 @@ export default function ProjectsPage() {
 
   // 整本导入(TXT/DOCX):选文件 + 可改书名,后端解析分卷/章节建为新项目
   const [importOpen, setImportOpen] = useState(false);
+  // 导入去向:勾选后导入完成直接进「续写修复」页签(docs/38 书架入口)
+  const [importForContinuation, setImportForContinuation] = useState(false);
   const [importFile, setImportFile] = useState<File | null>(null);
   const [importTitle, setImportTitle] = useState("");
   const [importing, setImporting] = useState(false);
@@ -161,10 +163,17 @@ export default function ProjectsPage() {
     setImporting(true); setErr("");
     try {
       const r = await api.importBook(importFile, importTitle);
+      const gotoContinuation = importForContinuation;
       setImportOpen(false);
       setImportFile(null);
       setImportTitle("");
-      toast.ok(`已导入《${r.title}》`, `共 ${r.chapters} 章,可阅读、检索、翻新,或点「开续集」写第二部`);
+      setImportForContinuation(false);
+      if (gotoContinuation) {
+        toast.ok(`已导入《${r.title}》`, `共 ${r.chapters} 章;正在进入续写修复流程`);
+        nav(`/project/${r.project_id}/book?tab=continuation`);
+      } else {
+        toast.ok(`已导入《${r.title}》`, `共 ${r.chapters} 章,可阅读、检索、翻新,或点「开续集」写第二部`);
+      }
       const fresh = await api.listProjects();
       setProjects(fresh);
     } catch (e) {
@@ -285,6 +294,14 @@ export default function ProjectsPage() {
                 maxLength={100}
                 onChange={(e) => setImportTitle(e.target.value)}
               />
+              <label className="muted">
+                <input
+                  type="checkbox"
+                  checked={importForContinuation}
+                  onChange={(e) => setImportForContinuation(e.target.checked)}
+                />{" "}
+                导入后进入「续写修复」(烂尾书补完:诊断→方向→梳理→大纲→样张→连写)
+              </label>
               {err && <span className="badge err">{err}</span>}
             </div>
             <div className="dlg-actions">

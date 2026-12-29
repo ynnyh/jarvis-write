@@ -71,6 +71,7 @@ class Task(str, Enum):
     SUBMISSION = "submission"           # 投稿包(标题/标签/金句/简介/封面)
     PATTERN_DERIVE = "pattern_derive"   # 故事骨架反推:概念/描述 → 结构配方(JSON)
     EVOLUTION = "evolution"             # 写作复盘:证据包 → 记忆条目(JSON)
+    FORESHADOW_SCAN = "foreshadow_scan"  # 续写修复(docs/38):旧书伏笔批次扫描(候选 JSON)
 
 
 class Tier(str, Enum):
@@ -104,6 +105,10 @@ _TASK_TIER: dict[Task, Tier] = {
     Task.PATTERN_DERIVE: Tier.QUALITY,  # 配方质量决定整书的骨架,上强档
     # 复盘是评审提炼活:读的是作者劳动成果,错记一条就污染下一本书,与主审同档
     Task.EVOLUTION: Tier.REVIEW,
+    # 伏笔批次扫描(docs/38):逐批扫旧书找「埋了的坑」。量大(整本书按 7000 字
+    # 一批全扫),成本是第一约束,走快档;漏扫批次可断点重跑,候选最后还有一遍
+    # 汇总去重兜着,单批质量损失可接受。
+    Task.FORESHADOW_SCAN: Tier.FAST,
     Task.SETTING_PATCH: Tier.QUALITY,
     # 漫剧四步管线:改编质量优先,全部走强档(提示词锚段注入对模型服从性有要求)
     Task.DRAMA_ASSET: Tier.QUALITY,

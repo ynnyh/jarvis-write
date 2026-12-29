@@ -23,6 +23,7 @@ import WritePanel from "../panels/WritePanel";
 import BoardPanel, { BoardTab } from "../panels/BoardPanel";
 import AuditPanel from "../panels/AuditPanel";
 import RefreshPanel from "../panels/RefreshPanel";
+import ContinuationPanel from "../panels/ContinuationPanel";
 import SubmissionPanel from "../panels/SubmissionPanel";
 import ReworkDialog from "../panels/ReworkDialog";
 import DramaPanel from "../panels/drama/DramaPanel";
@@ -40,7 +41,7 @@ export type SetupStep = "inspire" | "arch" | "outline";
 // 面板内「去下一步」跳转目标:setup 子步或直接进写作区
 export type GotoTarget = SetupStep | "write";
 // book 区页签(?tab=)
-type BookTab = BoardTab | "publish" | "drama" | "clips" | "audit" | "refresh";
+type BookTab = BoardTab | "publish" | "drama" | "clips" | "audit" | "refresh" | "continuation";
 
 const VALID_ZONES: Zone[] = ["setup", "write", "book", "settings", "read"];
 const SETUP_STEPS: { key: SetupStep; label: string }[] = [
@@ -72,6 +73,7 @@ const BOOK_TAB_GROUPS: { title: string; tabs: { key: BookTab; label: string }[] 
   {
     title: "质量与翻新",
     tabs: [
+      { key: "continuation", label: "续写修复" },
       { key: "health", label: "成书体检" },
       { key: "audit", label: "审核体检" },
       { key: "refresh", label: "批量翻新" },
@@ -655,6 +657,7 @@ export default function ProjectPage() {
                 )}
                 {bookTab === "audit" && <AuditPanel pid={pid} project={project} />}
                 {bookTab === "refresh" && <RefreshPanel pid={pid} />}
+                {bookTab === "continuation" && <ContinuationPanel pid={pid} />}
               </>
             )}
 

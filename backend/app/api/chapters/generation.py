@@ -122,6 +122,10 @@ async def generate_async(
     busy_other = (
         list_running(f"refresh-{project_id}-")
         + list_running(f"sample-chain-{project_id}")
+        + list_running(f"continuation-scan-{project_id}")
+        + list_running(f"continuation-analyze-{project_id}")
+        + list_running(f"continuation-outline-{project_id}")
+        + list_running(f"continuation-sample-{project_id}")
     )
     if busy_other:
         raise HTTPException(
@@ -187,6 +191,10 @@ async def generate_queue(
         + list_running(f"re-extract-{project_id}-")
         + list_running(f"refresh-{project_id}-")
         + list_running(f"sample-chain-{project_id}")
+        + list_running(f"continuation-scan-{project_id}")
+        + list_running(f"continuation-analyze-{project_id}")
+        + list_running(f"continuation-outline-{project_id}")
+        + list_running(f"continuation-sample-{project_id}")
     )
     if busy:
         raise HTTPException(
@@ -199,106 +207,135 @@ async def generate_queue(
         db=db,
     )
     db.commit()
-    job_id = create_job(f"chapter-{project_id}-queue")
+    job_id = spawn_chapter_queue(project_id, nums, req.tendency)
+    return {"job_id": job_id}
 
-    async def runner() -> None:
-        completed: list[dict] = []
-        pending = list(nums)
-        total = len(pending)
-        for i in range(1, total + 1):
-            n = pending[i - 1]
-            session = SessionLocal()
-            try:
-                project = session.get(Project, project_id)
-                # 严格连写模式(docs/08 §5.5,queue_require_approved=True):
-                # 下一章生成前要求上一章已人工审核通过(approved),否则队列暂停。
-                # 宽松模式(默认)维持现状——仅 quarantined 暂停(见下方生成后判断)。
-                if project.queue_require_approved and n > 1:
-                    prev = (
-                        session.query(Chapter)
-                        .filter(
-                            Chapter.project_id == project_id,
-                            Chapter.chapter_number == n - 1,
-                        )
-                        .first()
+
+def spawn_chapter_queue(
+    project_id: int, nums: list[int], tendency: dict | None = None
+) -> str:
+    """连写队列的统一入口:建任务 → 后台按章号顺序串行生成。
+
+    老排队端点与续写修复线(write-queue,docs/38)共用;调用方各自做校验与留痕。
+    """
+    job_id = create_job(f"chapter-{project_id}-queue")
+    fire_and_track(run_chapter_queue_job(job_id, project_id, nums, tendency or {}))
+    return job_id
+
+
+async def run_chapter_queue_job(
+    job_id: str, project_id: int, nums: list[int], tendency: dict
+) -> None:
+    """连写队列执行体(从 generate-queue 端点抽出,行为逐行保持不变):
+    续写修复线的门禁连写也走这里——两条入口一个执行体,修一处即修两处。"""
+    completed: list[dict] = []
+    pending = list(nums)
+    total = len(pending)
+    for i in range(1, total + 1):
+        n = pending[i - 1]
+        session = SessionLocal()
+        try:
+            project = session.get(Project, project_id)
+            # 严格连写模式(docs/08 §5.5,queue_require_approved=True):
+            # 下一章生成前要求上一章已人工审核通过(approved),否则队列暂停。
+            # 宽松模式(默认)维持现状——仅 quarantined 暂停(见下方生成后判断)。
+            if project.queue_require_approved and n > 1:
+                prev = (
+                    session.query(Chapter)
+                    .filter(
+                        Chapter.project_id == project_id,
+                        Chapter.chapter_number == n - 1,
                     )
-                    if prev is not None and prev.final_content and prev.status != "approved":
-                        done = "、".join(str(c["chapter_number"]) for c in completed) or "无"
-                        # 结构化中断(对齐 heavy refresh):remaining 从待生成章起,
-                        # 前端据此挂「一键续跑」,用户不必手动重选剩余区间
-                        finish_job(job_id, {
-                            "completed": completed, "total": total,
-                            "stopped_at": n, "remaining": pending[i - 1:],
-                            "quarantined": False,
-                            "error": (
-                                f"严格连写模式:第 {n - 1} 章尚未人工审核通过"
-                                f"(当前状态:{prev.status}),已暂停(已完成:{done};"
-                                "请先在章节列表审核通过该章,或关闭项目设置里的"
-                                "「连写要求审核通过」后再继续)"
-                            ),
-                        })
-                        return
-                chapter, issues, _stats, guard_result, _review, _preflight = (
-                    await generate_chapter(
-                        session, project, n, req.tendency,
-                        progress=lambda s, _n=n, _i=i: update_stage(
-                            job_id, f"[{_i}/{total}] 第 {_n} 章:{s}"
-                        ),
-                    )
+                    .first()
                 )
-                session.commit()
-                # 若本章触发字数守卫拆章(N 拆成 N 和 N+1),后续所有未写章号整体顺移 +1,
-                # 避免队列下一轮拿旧章号 N+1 把刚拆出的后半章静默覆盖重写。
-                if getattr(guard_result, "action", None) == "split":
-                    for k in range(i, len(pending)):
-                        if pending[k] > n:
-                            pending[k] += 1
-                # 一致性门禁拦截(quarantined):与"失败即停"同语义——该章未走章后
-                # 抽取/摘要,后续章没有可靠的前情摘要可用,必须停下等人工处理。
-                if chapter.status == "quarantined":
-                    blockers = [i for i in issues if i.get("severity") == "blocker"]
-                    desc = ";".join(
-                        (i.get("description") or "")[:60] for i in blockers[:3]
-                    ) or "详见该章问题清单"
+                if prev is not None and prev.final_content and prev.status != "approved":
                     done = "、".join(str(c["chapter_number"]) for c in completed) or "无"
-                    # 该章正文已生成(只是被拦),用户去写作页就地处理它;
-                    # remaining 从下一章起,不把本章塞回去重跑(否则"忽略放行后续跑又被拦"死循环)
+                    # 结构化中断(对齐 heavy refresh):remaining 从待生成章起,
+                    # 前端据此挂「一键续跑」,用户不必手动重选区间
                     finish_job(job_id, {
                         "completed": completed, "total": total,
-                        "stopped_at": n, "remaining": pending[i:],
-                        "quarantined": True,
+                        "stopped_at": n, "remaining": pending[i - 1:],
+                        "quarantined": False,
                         "error": (
-                            f"第 {n} 章被一致性门禁拦截(quarantined):{desc}"
-                            f"(已完成:{done};该章未抽取进圣经、未更新摘要,已停止。"
-                            "请重写该章或确认忽略放行后再继续连写)"
+                            f"严格连写模式:第 {n - 1} 章尚未人工审核通过"
+                            f"(当前状态:{prev.status}),已暂停(已完成:{done};"
+                            "请先在章节列表审核通过该章,或关闭项目设置里的"
+                            "「连写要求审核通过」后再继续)"
                         ),
                     })
                     return
-                completed.append({
-                    "chapter_number": n, "word_count": chapter.word_count,
-                })
-            except Exception as exc:  # noqa: BLE001 — 断链即停,保留已完成
-                session.rollback()
+            chapter, issues, _stats, guard_result, _review, _preflight = (
+                await generate_chapter(
+                    session, project, n, tendency,
+                    progress=lambda s, _n=n, _i=i: update_stage(
+                        job_id, f"[{_i}/{total}] 第 {_n} 章:{s}"
+                    ),
+                )
+            )
+            session.commit()
+            # 若本章触发字数守卫拆章(N 拆成 N 和 N+1),后续所有未写章号整体顺移 +1,
+            # 避免队列下一轮拿旧章号 N+1 把刚拆出的后半章静默覆盖重写。
+            if getattr(guard_result, "action", None) == "split":
+                for k in range(i, len(pending)):
+                    if pending[k] > n:
+                        pending[k] += 1
+            # 一致性门禁拦截(quarantined):与"失败即停"同语义——该章未走章后
+            # 抽取/摘要,后续章没有可靠的前情摘要可用,必须停下等人工处理。
+            if chapter.status == "quarantined":
+                blockers = [i for i in issues if i.get("severity") == "blocker"]
+                desc = ";".join(
+                    (i.get("description") or "")[:60] for i in blockers[:3]
+                ) or "详见该章问题清单"
                 done = "、".join(str(c["chapter_number"]) for c in completed) or "无"
-                # 结构化中断:剩余章(含失败的本章,重跑即续)交给前端一键续跑。
-                # 402 欠费场景尤其重要——充值后点一下就接着写,不用手动重选区间。
+                # 该章正文已生成(只是被拦),用户去写作页就地处理它;
+                # remaining 从下一章起,不把本章塞回去重跑(否则"忽略放行后续跑又被拦"死循环)
                 finish_job(job_id, {
                     "completed": completed, "total": total,
-                    "stopped_at": n, "remaining": pending[i - 1:],
-                    "quarantined": False,
+                    "stopped_at": n, "remaining": pending[i:],
+                    "quarantined": True,
                     "error": (
-                        f"第 {n} 章生成失败:{normalize_job_error(exc)[:500]}"
-                        f"(已完成:{done};后续章节依赖本章摘要,已停止)"
+                        f"第 {n} 章被一致性门禁拦截(quarantined):{desc}"
+                        f"(已完成:{done};该章未抽取进圣经、未更新摘要,已停止。"
+                        "请重写该章或确认忽略放行后再继续连写)"
                     ),
                 })
                 return
-            finally:
-                session.close()
-        finish_job(job_id, {
-            "completed": completed, "total": total,
-            "stopped_at": None, "remaining": [],
-            "quarantined": False, "error": None,
-        })
+            completed.append({
+                "chapter_number": n, "word_count": chapter.word_count,
+            })
+        except Exception as exc:  # noqa: BLE001 — 断链即停,保留已完成
+            session.rollback()
+            done = "、".join(str(c["chapter_number"]) for c in completed) or "无"
+            # 结构化中断:剩余章(含失败的本章,重跑即续)交给前端一键续跑。
+            # 402 欠费场景尤其重要——充值后点一下就接着写,不用手动重选区间。
+            finish_job(job_id, {
+                "completed": completed, "total": total,
+                "stopped_at": n, "remaining": pending[i - 1:],
+                "quarantined": False,
+                "error": (
+                    f"第 {n} 章生成失败:{normalize_job_error(exc)[:500]}"
+                    f"(已完成:{done};后续章节依赖本章摘要,已停止)"
+                ),
+            })
+            return
+        finally:
+            session.close()
+    finish_job(job_id, {
+        "completed": completed, "total": total,
+        "stopped_at": None, "remaining": [],
+        "quarantined": False, "error": None,
+    })
 
-    fire_and_track(runner())
-    return {"job_id": job_id}
+
+def spawn_continuation_sample(project_id: int, chapter_number: int) -> str:
+    """续写样张(docs/38 拍板③):走完整生成管线+全套门禁写一章,
+    任务 kind 挂续写域(与章节任务互斥口径一致)。"""
+    job_id = create_job(f"continuation-sample-{project_id}")
+    fire_and_track(run_chapter_job(
+        job_id=job_id,
+        project_id=project_id,
+        chapter_number=chapter_number,
+        tendency={},
+        revision="",
+    ))
+    return job_id
